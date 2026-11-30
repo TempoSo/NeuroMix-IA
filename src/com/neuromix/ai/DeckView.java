@@ -74,6 +74,12 @@ final class DeckView extends LinearLayout {
     float masterGain = 1.0f;
     float mixGain = 1.0f;
     float autoGain = 1.0f;
+    boolean autoGainEnabled = true;
+    boolean limiterEnabled = true;
+    boolean monoOutput = false;
+    float outputMargin = 1.0f; // 1.0 = sin margen, 0.5 = -6 dB, etc.
+    String eqType = "Clásico";
+    int filterResonance = 2; // 0=Bajo, 1=Medio, 2=Alto
     private boolean compact;
 
     private boolean fxBass;
@@ -412,7 +418,8 @@ final class DeckView extends LinearLayout {
         if (player == null) return;
         try {
             float v = Math.max(0f, Math.min(1f,
-                    userVolume * mixGain * autoGain * masterGain));
+                    userVolume * mixGain * (autoGainEnabled ? autoGain : 1.0f) * masterGain * outputMargin));
+            if (limiterEnabled && v > 0.9f) v = 0.9f;
             player.setVolume(v, v);
         } catch (Exception ignored) {
         }
@@ -527,6 +534,44 @@ final class DeckView extends LinearLayout {
         applyGain(host.crossPos());
     }
 
+    void setAutoGainEnabled(boolean enabled) {
+        autoGainEnabled = enabled;
+        applyGain(host.crossPos());
+    }
+
+    void setLimiterEnabled(boolean enabled) {
+        limiterEnabled = enabled;
+        applyGain(host.crossPos());
+    }
+
+    void setMonoOutput(boolean enabled) {
+        monoOutput = enabled;
+        applyGain(host.crossPos());
+    }
+
+    void setOutputMargin(String margin) {
+        // Convertir "6 dB", "3 dB", "Ninguno", "-6 dB", etc. a factor lineal.
+        float factor = 1.0f;
+        if (margin.contains("-6")) factor = 0.5f;
+        else if (margin.contains("-9")) factor = 0.35f;
+        else if (margin.contains("-12")) factor = 0.25f;
+        else if (margin.contains("-24")) factor = 0.06f;
+        else if (margin.contains("6 dB")) factor = 2.0f;
+        else if (margin.contains("3 dB")) factor = 1.4f;
+        // "Ninguno" = 1.0f
+        outputMargin = factor;
+        applyGain(host.crossPos());
+    }
+
+    void setEqType(String type) {
+        eqType = type;
+        applyFx();
+    }
+
+    void setFilterResonance(int resonance) {
+        filterResonance = resonance;
+    }
+
     void setAutomixRange(float start, float end, float transition) {
         wave.setMarkers(start, end, transition);
     }
@@ -576,7 +621,11 @@ final class DeckView extends LinearLayout {
             }
             if (fxEq) {
                 if (equalizer == null) equalizer = new Equalizer(0, session);
-                if (equalizer.getNumberOfPresets() > 3) equalizer.usePreset((short) 3);
+                short preset = 0;
+                if ("Clásico".equals(eqType) && equalizer.getNumberOfPresets() > 3) {
+                    preset = 3;
+                }
+                if (equalizer.getNumberOfPresets() > preset) equalizer.usePreset(preset);
                 equalizer.setEnabled(true);
             } else if (equalizer != null) {
                 equalizer.setEnabled(false);
@@ -610,7 +659,13 @@ final class DeckView extends LinearLayout {
         if (bassBoost == null) return;
         try {
             bassBoost.setEnabled(on);
-            if (on) bassBoost.setStrength((short) Math.min(1000, Math.max(0, strength)));
+            if (on) {
+                // Ajustar fuerza según resonancia.
+                int baseStrength = strength;
+                if (filterResonance == 0) baseStrength = (int)(strength * 0.5);
+                else if (filterResonance == 2) baseStrength = (int)(strength * 1.2);
+                bassBoost.setStrength((short) Math.min(1000, Math.max(0, baseStrength)));
+            }
         } catch (Exception ignored) {
         }
     }

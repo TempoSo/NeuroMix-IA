@@ -138,6 +138,11 @@ final class AutomixController {
         host.action("Estilo de transición: " + styleName());
     }
 
+    void setStyle(int index) {
+        style = Math.max(0, Math.min(STYLES.length - 1, index));
+        host.action("Estilo de transición: " + styleName());
+    }
+
     int tempoModeIndex() {
         return tempoMode;
     }
@@ -148,6 +153,11 @@ final class AutomixController {
 
     void cycleTempoMode() {
         tempoMode = (tempoMode + 1) % TEMPO_MODES.length;
+        host.action("Ajuste de tempo: " + tempoModeName());
+    }
+
+    void setTempoMode(int mode) {
+        tempoMode = Math.max(0, Math.min(TEMPO_MODES.length - 1, mode));
         host.action("Ajuste de tempo: " + tempoModeName());
     }
 

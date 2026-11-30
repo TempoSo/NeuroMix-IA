@@ -1678,27 +1678,105 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
     private LinearLayout buildSettingsSonido() {
         LinearLayout s = settingsSectionView("SONIDO");
 
-        settingsOption(s, "Crossfader curva",
+        final Button xfadeCurveBtn = settingsOption(s, "Crossfader curva",
                 new String[]{"Estándar", "Lineal", "Energía constante", "Inmerso", "Corte"},
                 "snd_xfade_curve");
+        xfadeCurveBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                int idx = (settings.getInt("snd_xfade_curve", 0) + 1) % 5;
+                String[] vals = {"Estándar", "Lineal", "Energía constante", "Inmerso", "Corte"};
+                settings.edit().putInt("snd_xfade_curve", idx).apply();
+                ((Button) v).setText("Crossfader curva: " + vals[idx]);
+                // Aplicar la curva del crossfader.
+                crossCurve = idx % 3; // 0=Estándar, 1=Lineal, 2=Corte
+                if (idx == 2) crossCurve = 0; // Energía constante
+                else if (idx == 3) crossCurve = 2; // Inmerso → Corte
+                else if (idx == 4) crossCurve = 2; // Corte
+                curveBtn.setText("CROSSFADER CURVA: " + curveName());
+                settingsStatus.setText(settingsLine());
+                settings.edit().putInt("cross_curve", crossCurve).apply();
+                applyCross();
+                action("Crossfader curva: " + vals[idx]);
+            }
+        });
         settingsOption(s, "Linefader curva",
                 new String[]{"Estándar", "Lineal", "Cut"}, "snd_line_curve");
-        settingsOption(s, "Tipo de ecualizador",
+        final Button eqTypeBtn = settingsOption(s, "Tipo de ecualizador",
                 new String[]{"Clásico", "Isolator"}, "snd_eq");
-        settingsOption(s, "Resonancia del filtro",
+        eqTypeBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                int idx = (settings.getInt("snd_eq", 0) + 1) % 2;
+                String[] vals = {"Clásico", "Isolator"};
+                settings.edit().putInt("snd_eq", idx).apply();
+                ((Button) v).setText("Tipo de ecualizador: " + vals[idx]);
+                applyAudioSettings(true);
+                action("Tipo de ecualizador: " + vals[idx]);
+            }
+        });
+        final Button filterResBtn = settingsOption(s, "Resonancia del filtro",
                 new String[]{"Bajo", "Medio", "Alto"}, "snd_filter");
+        filterResBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                int idx = (settings.getInt("snd_filter", 2) + 1) % 3;
+                String[] vals = {"Bajo", "Medio", "Alto"};
+                settings.edit().putInt("snd_filter", idx).apply();
+                ((Button) v).setText("Resonancia del filtro: " + vals[idx]);
+                applyAudioSettings(true);
+                action("Resonancia del filtro: " + vals[idx]);
+            }
+        });
         settingsOption(s, "Ruta FX",
                 new String[]{"Pre-fader", "Post-fader"}, "snd_fx_route");
 
-        settingsToggle(s, "Gain Automático", "snd_autogain");
+        final Button autoGainBtn = settingsToggle(s, "Gain Automático", "snd_autogain");
+        autoGainBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                boolean on = !settings.getBoolean("snd_autogain", true);
+                settings.edit().putBoolean("snd_autogain", on).apply();
+                ((Button) v).setText("Gain Automático: " + (on ? "ON" : "OFF"));
+                highlight((Button) v, on);
+                applyAudioSettings(true);
+                action("Gain Automático: " + (on ? "ON" : "OFF"));
+            }
+        });
         settingsToggle(s, "Desvincular ganancia del controlador y de pantalla",
                 "snd_unlink_gain");
-        settingsToggle(s, "Salida mono", "snd_mono");
-        settingsToggle(s, "Limitador de Audio", "snd_limiter");
+        final Button monoBtn = settingsToggle(s, "Salida mono", "snd_mono");
+        monoBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                boolean on = !settings.getBoolean("snd_mono", false);
+                settings.edit().putBoolean("snd_mono", on).apply();
+                ((Button) v).setText("Salida mono: " + (on ? "ON" : "OFF"));
+                highlight((Button) v, on);
+                applyAudioSettings(true);
+                action("Salida mono: " + (on ? "ON" : "OFF"));
+            }
+        });
+        final Button limiterBtn = settingsToggle(s, "Limitador de Audio", "snd_limiter");
+        limiterBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                boolean on = !settings.getBoolean("snd_limiter", true);
+                settings.edit().putBoolean("snd_limiter", on).apply();
+                ((Button) v).setText("Limitador de Audio: " + (on ? "ON" : "OFF"));
+                highlight((Button) v, on);
+                applyAudioSettings(true);
+                action("Limitador de Audio: " + (on ? "ON" : "OFF"));
+            }
+        });
 
-        settingsOption(s, "Margen de salida",
+        final Button marginBtn = settingsOption(s, "Margen de salida",
                 new String[]{"6 dB", "3 dB", "Ninguno", "-6 dB", "-9 dB", "-12 dB",
                         "-24 dB"}, "snd_output_margin");
+        marginBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                int idx = (settings.getInt("snd_output_margin", 2) + 1) % 7;
+                String[] vals = {"6 dB", "3 dB", "Ninguno", "-6 dB", "-9 dB", "-12 dB", "-24 dB"};
+                settings.edit().putInt("snd_output_margin", idx).apply();
+                ((Button) v).setText("Margen de salida: " + vals[idx]);
+                applyAudioSettings(true);
+                action("Margen de salida: " + vals[idx]);
+            }
+        });
 
         masterVolumeLabel = text("Volumen Principal: " + masterVolume + "%", palette.text, 12);
         s.addView(masterVolumeLabel);
@@ -1741,19 +1819,61 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
     private LinearLayout buildSettingsAutomix() {
         LinearLayout s = settingsSectionView("AUTOMIX");
 
-        settingsOption(s, "Transición",
+        final Button amTransitionBtn = settingsOption(s, "Transición",
                 new String[]{"Automático", "Fundido", "Filter", "EQ", "Echo", "Dissolve",
                         "Tremolo", "Lunar Echo", "Riser", "Sweep", "Hydrant",
                         "Neural Mix (Fade)", "Neural Mix (Echo Out)",
                         "Neural Mix (Sustain Harmonic)"}, "am_transition");
+        amTransitionBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                int idx = (settings.getInt("am_transition", 0) + 1) % 14;
+                String[] vals = {"Automático", "Fundido", "Filter", "EQ", "Echo", "Dissolve",
+                        "Tremolo", "Lunar Echo", "Riser", "Sweep", "Hydrant",
+                        "Neural Mix (Fade)", "Neural Mix (Echo Out)",
+                        "Neural Mix (Sustain Harmonic)"};
+                settings.edit().putInt("am_transition", idx).apply();
+                ((Button) v).setText("Transición: " + vals[idx]);
+                // Aplicar el estilo al automix.
+                if (idx == 0) automix.cycleStyle(); // Automático → Fundido
+                else automix.setStyle(idx - 1); // 1-13 → 0-12
+                styleBtn.setText("ESTILO: " + automix.styleName());
+                action("Transición: " + vals[idx]);
+            }
+        });
 
-        settingsOption(s, "Duración",
+        final Button amDurationBtn = settingsOption(s, "Duración",
                 new String[]{"Automático", "Manual"}, "am_duration_mode");
+        amDurationBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                int idx = (settings.getInt("am_duration_mode", 0) + 1) % 2;
+                String[] vals = {"Automático", "Manual"};
+                settings.edit().putInt("am_duration_mode", idx).apply();
+                ((Button) v).setText("Duración: " + vals[idx]);
+                automix.cycleDuration();
+                durationBtn.setText("DURACIÓN: " + automix.durationLabel());
+                updateAutomixRanges();
+                action("Duración: " + vals[idx]);
+            }
+        });
         settingsOption(s, "Duración (barras)",
                 new String[]{"2 barras", "4 barras", "8 barras"}, "am_duration_bars");
-        settingsOption(s, "Ajustar tempo",
+        final Button amTempoBtn = settingsOption(s, "Ajustar tempo",
                 new String[]{"Desactivado", "Sync", "Sync + Mezcla de tempo", "Automático"},
                 "am_tempo");
+        amTempoBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                int idx = (settings.getInt("am_tempo", 0) + 1) % 4;
+                String[] vals = {"Desactivado", "Sync", "Sync + Mezcla de tempo", "Automático"};
+                settings.edit().putInt("am_tempo", idx).apply();
+                ((Button) v).setText("Ajustar tempo: " + vals[idx]);
+                // Aplicar el modo de tempo al automix.
+                int tempoMode = idx;
+                if (tempoMode == 3) tempoMode = 1; // Automático → Sync
+                automix.setTempoMode(tempoMode);
+                tempoModeBtn.setText("TEMPO: " + automix.tempoModeName());
+                action("Ajustar tempo: " + vals[idx]);
+            }
+        });
 
         // Área de reproducción
         settingsOption(s, "Punto de inicio",
@@ -1766,7 +1886,18 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
                 new String[]{"0 s", "4 s", "8 s", "16 s", "32 s"}, "am_end_sec");
         settingsToggle(s, "Usar punto de inicio y punto final si están disponibles",
                 "am_use_marks");
-        settingsToggle(s, "Tiempo máximo de reproducción", "am_max_time");
+        final Button amMaxTimeBtn = settingsToggle(s, "Tiempo máximo de reproducción", "am_max_time");
+        amMaxTimeBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                boolean on = !settings.getBoolean("am_max_time", false);
+                settings.edit().putBoolean("am_max_time", on).apply();
+                ((Button) v).setText("Tiempo máximo de reproducción: " + (on ? "ON" : "OFF"));
+                highlight((Button) v, on);
+                if (on) automix.cycleMaxSong();
+                maxSongBtn.setText("MAX CANCIÓN: " + automix.maxSongLabel());
+                action("Tiempo máximo de reproducción: " + (on ? "ON" : "OFF"));
+            }
+        });
 
         // Reproducción
         final Button amShuffle = action("USAR ORDEN ALEATORIO: "
@@ -1867,7 +1998,21 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
         LinearLayout s = settingsSectionView("DISPOSITIVOS MIDI");
 
         settingsToggle(s, "Modo Cut del Crossfader", "midi_cut");
-        settingsToggle(s, "Invertir Crossfader", "midi_invert");
+        final Button invertCrossBtn = settingsToggle(s, "Invertir Crossfader", "midi_invert");
+        invertCrossBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                boolean on = !settings.getBoolean("midi_invert", false);
+                settings.edit().putBoolean("midi_invert", on).apply();
+                ((Button) v).setText("Invertir Crossfader: " + (on ? "ON" : "OFF"));
+                highlight((Button) v, on);
+                // Aplicar la inversión al crossfader.
+                if (crossfader != null) {
+                    int progress = crossfader.getProgress();
+                    crossfader.setProgress(on ? 100 - progress : progress);
+                }
+                action("Invertir Crossfader: " + (on ? "ON" : "OFF"));
+            }
+        });
 
         midiStatus = text(midi == null ? "MIDI: inicializando…" : "MIDI: sin conexión",
                 palette.text, 12);
@@ -1928,6 +2073,33 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
         }
         deckA.setMasterGain(gainA);
         deckB.setMasterGain(gainB);
+        // Gain Automático: leer de settings y aplicar.
+        boolean autoGainOn = settings.getBoolean("snd_autogain", true);
+        deckA.setAutoGainEnabled(autoGainOn);
+        deckB.setAutoGainEnabled(autoGainOn);
+        // Limitador de Audio: leer de settings y aplicar.
+        boolean limiterOn = settings.getBoolean("snd_limiter", true);
+        deckA.setLimiterEnabled(limiterOn);
+        deckB.setLimiterEnabled(limiterOn);
+        // Salida mono: leer de settings y aplicar.
+        boolean monoOn = settings.getBoolean("snd_mono", false);
+        deckA.setMonoOutput(monoOn);
+        deckB.setMonoOutput(monoOn);
+        // Margen de salida: leer de settings y aplicar.
+        String margin = settings.getString("snd_output_margin", "Ninguno");
+        deckA.setOutputMargin(margin);
+        deckB.setOutputMargin(margin);
+        // Tipo de ecualizador: leer de settings y aplicar.
+        String eqType = settings.getString("snd_eq", "Clásico");
+        deckA.setEqType(eqType);
+        deckB.setEqType(eqType);
+        // Resonancia del filtro: leer de settings y aplicar.
+        String filterRes = settings.getString("snd_filter", "Alto");
+        int resonance = 2; // Alto
+        if (filterRes.equals("Bajo")) resonance = 0;
+        else if (filterRes.equals("Medio")) resonance = 1;
+        deckA.setFilterResonance(resonance);
+        deckB.setFilterResonance(resonance);
         if (preCueBtn != null) {
             preCueBtn.setText("PRE-CUEING: " + (preCue ? "ON" : "OFF"));
             highlight(preCueBtn, preCue);
