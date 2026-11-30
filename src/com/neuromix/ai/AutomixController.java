@@ -16,6 +16,8 @@ final class AutomixController {
         double durationSec(String id);
         double baseBpm(String id);
         double currentBpm(String id);
+        double[] beats(String id);
+        double beatPhase(String id);
         double energy(String id);
         int tempoPercent(String id);
         int crossProgress();
@@ -270,6 +272,8 @@ final class AutomixController {
 
     void tick() {
         if (!active || transitioning) return;
+        // Phase locking: mantener los beats sincronizados.
+        phaseLock(current, incoming);
         double pos = host.positionSec(current);
         double dur = host.durationSec(current);
         if (dur <= 0) return;
@@ -297,6 +301,82 @@ final class AutomixController {
         incoming = other(current);
         incomingPrepared = false;
         beginTransition();
+    }
+
+    /** Sincroniza dos decks a nivel de beat (sync real). */
+    void syncBeats(String from, String to) {
+        if (!host.decksReady()) return;
+        double[] beatsFrom = host.beats(from);
+        double[] beatsTo = host.beats(to);
+        if (beatsFrom == null || beatsTo == null || beatsFrom.length < 2 || beatsTo.length < 2) {
+            host.action("Sync: sin beat grid");
+            return;
+        }
+
+        // 1. Calcular BPM de cada deck a partir del beat grid.
+        double bpmFrom = host.currentBpm(from);
+        double bpmTo = host.currentBpm(to);
+        if (bpmFrom <= 0 || bpmTo <= 0) {
+            host.action("Sync: BPM no disponible");
+            return;
+        }
+
+        // 2. Half/double adjustment: si el BPM es muy diferente, multiplicar por 0.5 o 2.
+        double ratio = bpmFrom / bpmTo;
+        if (ratio > 1.8) {
+            bpmTo *= 2;
+            ratio = bpmFrom / bpmTo;
+        } else if (ratio < 0.55) {
+            bpmTo /= 2;
+            ratio = bpmFrom / bpmTo;
+        }
+
+        // 3. Ajustar tempo del deck entrante para que coincida con el saliente.
+        int targetPct = (int) Math.round(100.0 * ratio);
+        targetPct = Math.max(50, Math.min(200, targetPct));
+        host.setTempo(to, targetPct);
+
+        // 4. Calcular offset de fase entre los dos beat grids.
+        double phaseFrom = host.beatPhase(from);
+        double phaseTo = host.beatPhase(to);
+        double phaseError = phaseFrom - phaseTo;
+        // Normalizar a [-0.5, 0.5].
+        while (phaseError > 0.5) phaseError -= 1.0;
+        while (phaseError < -0.5) phaseError += 1.0;
+
+        // 5. Ajustar posición de reproducción para alinear beats.
+        double posTo = host.positionSec(to);
+        double beatIntervalTo = 60.0 / bpmTo;
+        double correction = phaseError * beatIntervalTo;
+        double newPos = posTo + correction;
+        if (newPos < 0) newPos = 0;
+        host.seek(to, newPos);
+
+        host.action("SYNC " + from + " → " + to
+                + " · " + String.format("%.1f", bpmFrom) + " BPM"
+                + " · fase " + String.format("%.2f", phaseError));
+    }
+
+    /** Phase locking: mantiene los beats sincronizados durante la transición. */
+    void phaseLock(String from, String to) {
+        if (!host.decksReady()) return;
+        double bpmFrom = host.currentBpm(from);
+        double bpmTo = host.currentBpm(to);
+        if (bpmFrom <= 0 || bpmTo <= 0) return;
+
+        double phaseFrom = host.beatPhase(from);
+        double phaseTo = host.beatPhase(to);
+        double phaseError = phaseFrom - phaseTo;
+        while (phaseError > 0.5) phaseError -= 1.0;
+        while (phaseError < -0.5) phaseError += 1.0;
+
+        // Si el error es grande, ajustar el tempo del deck entrante.
+        if (Math.abs(phaseError) > 0.05) {
+            double ratio = bpmFrom / bpmTo;
+            int targetPct = (int) Math.round(100.0 * ratio * (1.0 + phaseError * 0.1));
+            targetPct = Math.max(50, Math.min(200, targetPct));
+            host.setTempo(to, targetPct);
+        }
     }
 
     private void beginTransition() {

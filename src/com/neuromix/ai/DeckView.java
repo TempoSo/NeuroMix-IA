@@ -426,6 +426,28 @@ final class DeckView extends LinearLayout {
         return analysis == null ? 0 : analysis.bpm;
     }
 
+    double[] beats() {
+        return analysis == null ? null : analysis.beats;
+    }
+
+    double beatPhase() {
+        if (analysis == null || analysis.beats == null || analysis.beats.length == 0) return 0;
+        double pos = positionSec();
+        double bpm = currentBpm();
+        if (bpm <= 0) return 0;
+        double beatInterval = 60.0 / bpm;
+        // Encontrar el beat más cercano a la posición actual.
+        double phase = 0;
+        for (int i = 0; i < analysis.beats.length; i++) {
+            if (analysis.beats[i] <= pos) {
+                phase = (pos - analysis.beats[i]) / beatInterval;
+            } else {
+                break;
+            }
+        }
+        return phase;
+    }
+
     double energy() {
         return analysis == null ? 0 : analysis.linearEnergy();
     }

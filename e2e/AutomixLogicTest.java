@@ -25,6 +25,7 @@ public final class AutomixLogicTest {
         final Map<String, Double> duration = new HashMap<String, Double>();
         final Map<String, Double> baseBpm = new HashMap<String, Double>();
         final Map<String, Double> currentBpm = new HashMap<String, Double>();
+        final Map<String, double[]> beats = new HashMap<String, double[]>();
         final Map<String, Double> energy = new HashMap<String, Double>();
         final Map<String, Integer> tempo = new HashMap<String, Integer>();
         final Set<String> playing = new HashSet<String>();
@@ -42,6 +43,8 @@ public final class AutomixLogicTest {
         public double durationSec(String id) { return get(duration, id); }
         public double baseBpm(String id) { return get(baseBpm, id); }
         public double currentBpm(String id) { return get(currentBpm, id); }
+        public double[] beats(String id) { return beats.get(id); }
+        public double beatPhase(String id) { return 0; }
         public double energy(String id) { return get(energy, id); }
         public int tempoPercent(String id) {
             Integer v = tempo.get(id);

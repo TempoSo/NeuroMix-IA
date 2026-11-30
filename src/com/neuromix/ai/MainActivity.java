@@ -2117,6 +2117,9 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
         }
         int pct = (int) Math.round(target / base * 100.0);
         deck.setTempoPercent(pct);
+        // Sync real: alinear beats además de BPM.
+        automix.syncBeats(deck.id.equals("A") ? "A" : "B",
+                deck.id.equals("A") ? "B" : "A");
         status(String.format("SYNC deck %s: %.1f → %.1f BPM (%+d%%)",
                 deck.id, deck.currentBpm(), target, pct - 100));
     }
@@ -2199,6 +2202,8 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
     public double durationSec(String id) { return deck(id).durationSec(); }
     public double baseBpm(String id) { return deck(id).baseBpm(); }
     public double currentBpm(String id) { return deck(id).currentBpm(); }
+    public double[] beats(String id) { return deck(id).beats(); }
+    public double beatPhase(String id) { return deck(id).beatPhase(); }
     public double energy(String id) { return deck(id).energy(); }
     public int tempoPercent(String id) { return deck(id).tempoPercent(); }
     public int crossProgress() { return crossfader.getProgress(); }
