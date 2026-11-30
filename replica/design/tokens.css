@@ -1,0 +1,31 @@
+/* Referencia web (landing futura). En la app Android los mismos roles viven en
+   src/com/neuromix/ai/Palette.java y se leen de Monet en API 31+. */
+:root {
+  --bg: #0b0e14;
+  --surface: #131822;
+  --surface-alt: #181e2a;
+  --border: #2d3a52;
+  --border-input: #6b7a94;
+  --text: #dde6f2;
+  --text-muted: #8c9baf;
+  --accent: #ffd640;
+  --accent-a: #00e5ff;
+  --accent-b: #ff5282;
+  --on-accent: #0b0e14;
+  --danger: #ff6b6b;
+  --success: #5be0a0;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 20px;
+
+  --radius-sm: 4px;
+  --radius-md: 8px;
+
+  --type-xs: 10px;
+  --type-sm: 11px;
+  --type-base: 12px;
+  --type-lg: 15px;
+  --type-xl: 17px;
+}

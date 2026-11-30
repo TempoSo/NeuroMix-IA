@@ -1,0 +1,215 @@
+package com.neuromix.ai;
+
+import android.content.Context;
+import android.media.MediaCodec;
+import android.media.MediaExtractor;
+import android.media.MediaFormat;
+import android.net.Uri;
+
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.util.Arrays;
+
+/**
+ * Analizador local de audio: decodifica el archivo a PCM y calcula envolvente,
+ * BPM aproximado, energía y punto de mayor impacto ("drop").
+ * No envía datos a ningún servidor.
+ */
+final class AudioAnalyzer {
+
+    static final class Result {
+        float[] envelope;
+        double bpm;
+        double energyDb;
+        double dropSec;
+        int sampleRate;
+        double durationSec;
+
+        double linearEnergy() {
+            return Math.pow(10.0, energyDb / 20.0);
+        }
+    }
+
+    private static final int WINDOW = 2048;
+    private static final int MAX_POINTS = 900;
+    private static final int MAX_SECONDS = 180;
+
+    static Result analyze(Context ctx, Uri uri) throws Exception {
+        MediaExtractor extractor = new MediaExtractor();
+        MediaCodec codec = null;
+        try {
+            extractor.setDataSource(ctx, uri, null);
+            int track = -1;
+            String mime = null;
+            for (int i = 0; i < extractor.getTrackCount(); i++) {
+                MediaFormat f = extractor.getTrackFormat(i);
+                String m = f.getString(MediaFormat.KEY_MIME);
+                if (m != null && m.startsWith("audio/")) {
+                    track = i;
+                    mime = m;
+                    break;
+                }
+            }
+            if (track < 0 || mime == null) throw new IOException("El archivo no tiene pista de audio");
+
+            extractor.selectTrack(track);
+            MediaFormat format = extractor.getTrackFormat(track);
+            int sampleRate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE);
+            int channels = 1;
+            if (format.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
+                channels = Math.max(1, format.getInteger(MediaFormat.KEY_CHANNEL_COUNT));
+            }
+            long durationUs = 0;
+            if (format.containsKey(MediaFormat.KEY_DURATION)) {
+                durationUs = format.getLong(MediaFormat.KEY_DURATION);
+            }
+
+            codec = MediaCodec.createDecoderByType(mime);
+            codec.configure(format, null, null, 0);
+            codec.start();
+
+            ByteBuffer[] inputBuffers = codec.getInputBuffers();
+            ByteBuffer[] outputBuffers = codec.getOutputBuffers();
+            MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+
+            float[] sums = new float[MAX_POINTS];
+            int[] counts = new int[MAX_POINTS];
+            int point = 0;
+            long decodedFrames = 0;
+            final long capFrames = (long) sampleRate * MAX_SECONDS;
+            boolean inputDone = false;
+            boolean outputDone = false;
+
+            while (!outputDone && point < MAX_POINTS && decodedFrames < capFrames) {
+                if (!inputDone) {
+                    int inIndex = codec.dequeueInputBuffer(5000);
+                    if (inIndex >= 0) {
+                        ByteBuffer in = inputBuffers[inIndex];
+                        in.clear();
+                        int size = extractor.readSampleData(in, 0);
+                        if (size < 0) {
+                            codec.queueInputBuffer(inIndex, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM);
+                            inputDone = true;
+                        } else {
+                            long pts = extractor.getSampleTime();
+                            codec.queueInputBuffer(inIndex, 0, size, pts, 0);
+                            extractor.advance();
+                        }
+                    }
+                }
+
+                while (true) {
+                    int outIndex = codec.dequeueOutputBuffer(info, 5000);
+                    if (outIndex >= 0) {
+                        if (info.size >= 2 && info.size % 2 == 0 && point < MAX_POINTS) {
+                            ByteBuffer out = outputBuffers[outIndex];
+                            out.position(info.offset);
+                            out.limit(info.offset + info.size);
+                            short[] pcm = new short[info.size / 2];
+                            out.asShortBuffer().get(pcm);
+                            for (int i = 0; i + channels - 1 < pcm.length; i += channels) {
+                                double v = pcm[i] / 32768.0;
+                                sums[point] += (float) (v * v);
+                                counts[point]++;
+                                decodedFrames++;
+                                if (counts[point] >= WINDOW) {
+                                    point++;
+                                    if (point >= MAX_POINTS) break;
+                                }
+                            }
+                        }
+                        boolean end = (info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0;
+                        codec.releaseOutputBuffer(outIndex, false);
+                        if (end) {
+                            outputDone = true;
+                            break;
+                        }
+                    } else if (outIndex == MediaCodec.INFO_OUTPUT_BUFFERS_CHANGED) {
+                        outputBuffers = codec.getOutputBuffers();
+                    } else if (outIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                        // El formato de salida no cambia el análisis de PCM 16-bit.
+                    } else {
+                        break;
+                    }
+                }
+            }
+
+            int n = point;
+            if (n < 8) throw new IOException("No se pudo analizar suficiente audio");
+
+            float[] envelope = new float[n];
+            double total = 0;
+            for (int i = 0; i < n; i++) {
+                double mean = counts[i] > 0 ? sums[i] / counts[i] : 0;
+                envelope[i] = (float) Math.sqrt(Math.max(0, mean));
+                total += envelope[i];
+            }
+            double average = total / n;
+            double energyDb = 20.0 * Math.log10(average + 1e-6);
+
+            float[] onset = new float[n];
+            int dropIndex = 1;
+            double maxOnset = 0;
+            for (int i = 1; i < n; i++) {
+                onset[i] = Math.max(0f, envelope[i] - envelope[i - 1]);
+                if (onset[i] > maxOnset) {
+                    maxOnset = onset[i];
+                    dropIndex = i;
+                }
+            }
+
+            double bpm = estimateBpm(onset, n, sampleRate);
+            double secondsPerPoint = (double) WINDOW / sampleRate;
+            Result r = new Result();
+            r.envelope = Arrays.copyOf(envelope, n);
+            r.bpm = bpm;
+            r.energyDb = energyDb;
+            r.dropSec = dropIndex * secondsPerPoint;
+            r.sampleRate = sampleRate;
+            r.durationSec = durationUs > 0
+                    ? durationUs / 1_000_000.0
+                    : n * secondsPerPoint;
+            return r;
+        } finally {
+            if (codec != null) {
+                try {
+                    codec.stop();
+                } catch (Exception ignored) {
+                }
+                codec.release();
+            }
+            extractor.release();
+        }
+    }
+
+    private static double estimateBpm(float[] onset, int n, int sampleRate) {
+        double minLag = Math.max(2, Math.floor(60.0 * sampleRate / (WINDOW * 190.0)));
+        double maxLag = Math.min(n - 2, Math.ceil(60.0 * sampleRate / (WINDOW * 55.0)));
+        if (maxLag <= minLag) return 0;
+
+        double bestScore = -1;
+        int bestLag = (int) minLag;
+        for (int lag = (int) minLag; lag <= (int) maxLag; lag++) {
+            double score = 0;
+            for (int i = lag; i < n; i++) {
+                score += onset[i] * onset[i - lag];
+            }
+            score /= (n - lag);
+            // Penaliza lagos muy cortos para evitar armónicos dobles.
+            score *= (1.0 - 0.15 * ((double) lag / maxLag));
+            if (score > bestScore) {
+                bestScore = score;
+                bestLag = lag;
+            }
+        }
+        if (bestScore <= 0) return 0;
+
+        double bpm = 60.0 * sampleRate / (WINDOW * (double) bestLag);
+        while (bpm > 0 && bpm < 70) bpm *= 2;
+        while (bpm > 185) bpm /= 2;
+        return bpm;
+    }
+
+    private AudioAnalyzer() {
+    }
+}

@@ -1,0 +1,21 @@
+# Large binaries
+*.apk
+*.apk.idsig
+*.so
+*.dex
+*.zip
+neuromix-*.png
+neuromix-*.apk
+neuromix-*.zip
+
+# Build artifacts
+build/
+motors/
+resources/
+djay-*.png
+nm-*.png
+verify.png
+
+# Temp
+*.tmp
+*.log

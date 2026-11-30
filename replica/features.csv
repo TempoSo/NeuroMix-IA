@@ -1,0 +1,35 @@
+feature,area,priority,original,clone,notes
+Cargar pista local en deck A o B,decks,must,yes,yes,ACTION_OPEN_DOCUMENT con permiso persistente
+Analizar BPM duracion y drop en el dispositivo,analysis,must,yes,yes,AudioAnalyzer intacto
+PLAY y CUE por deck,transport,must,yes,yes,MediaPlayer propio
+Tempo con rango configurable,transport,must,yes,yes,SeekBar re-mappeado en caliente; 70-130 por defecto
+Volumen ganancia y crossfader,mixer,must,yes,yes,curva cos/sen energia constante
+SYNC BPM,analysis,must,yes,yes,ajusta tempo del deck B
+AUTO MIX con disparo antes del final,automix,must,yes,yes,INICIAR/DETENER por posicion real
+Transicion manual con estilos propios,automix,must,yes,yes,FUNDIDO EQ FILTRO ECO DISUELVE CRESCENDO FRENO BACKSPIN REVERSE ALEATORIO
+Puntos start end y marcas en la onda,automix,must,yes,yes,WaveformView.setMarkers
+Biblioteca cola Up Next e historial,library,must,yes,yes,Fase 2 persistida en SharedPreferences
+Auto-sync y compensacion de ganancia por energia,automix,must,yes,yes,host.setAutoGain
+Duracion automatica y manual en segundos o compases,automix,should,yes,yes,opal ciclada en la UI
+Aleatorio y repetir compartidos,library,should,yes,yes,sincronizados entre cola y Automix
+Tarjeta UP NEXT compacta dentro de Automix,automix,should,yes,yes,sin salir de la vista principal
+Persistencia de biblioteca y favoritos,library,should,yes,yes,URIs mas orden de cola
+Material You dinamico,theme,should,yes,yes,Monet con fallback clasico
+Linea Ultima accion para verificar interacciones,ux,should,yes,yes,visible en el panel Automix
+FX y Pads propios,fx,should,yes,yes,BassBoost Equalizer Reverb publicos de Android + 4 pads por deck
+REC grabacion de la mezcla,recording,should,yes,yes,MediaProjection + WAV en Android 10+; solo registro en versiones anteriores
+Pantalla de ajustes tempo curva y sonido,settings,should,yes,yes,Curva energia/lineal/corte + rango tempo + MIDI + reset + Analizar todo
+Control MIDI generico USB Bluetooth,control,could,yes,yes,android.media.midi sin drivers ni JNI
+Persistencia de ajustes,settings,could,yes,yes,cross_curve y tempo_range en SharedPreferences
+Backspin Reverse y Random,automix,could,yes,yes,Backspin con vaiven de tempo; Reverse por scrubbing (MediaPlayer no invierte PCM); Aleatorio elige estilo real
+Curvas de crossfader configurables,mixer,could,yes,yes,energia lineal corte aplicadas en caliente
+Duracion maxima de cancion,automix,could,yes,yes,tope 3/4/5/6 min o sin limite persistido en SharedPreferences
+Catalogo musical y Beatport,content,skip,yes,skip,contenido licenciado no se clona
+Neural Mix y modelos propietarios,fx,skip,yes,skip,sin fuente ni API publica
+Premium licencias y compras in-app,monetization,skip,yes,skip,no se saltan paywalls
+Red nube y perfiles del fabricante,backend,skip,yes,skip,datos que no son del usuario
+Tema grafito con acento dosificado,theme,should,yes,yes,fondo neutro fijo; Monet solo en acentos; status bar notch y gestos respetados
+Biblioteca con chips y menu de overflow,ux,should,yes,yes,filtros en chips; Analizar/Aleatorio/Repetir/Limpiar en ⋮ con confirmacion de estado
+Mini-reproductor fijo en Biblioteca y Automix,ux,should,yes,yes,DECKS abre la vista completa sin apilar consolas
+Onda por energia y caratula generada,decks,could,yes,yes,barras coloreadas por transitorio; plato con arte propio segun nombre
+Logo tipografia textos y recursos visuales,brand,skip,yes,skip,se reemplazan por propios

@@ -1,0 +1,33 @@
+<#
+  Suite reproducible sin dispositivo:
+    .\e2e\run_all.ps1
+  1) AutomixLogicTest (JVM, Handler fake)
+  2) contract_checks.py (clean-room, contratos, artefactos)
+  3) parity.py (matriz de features)
+#>
+$ErrorActionPreference = "Stop"
+$root = Split-Path -Parent $MyInvocation.MyCommand.Path
+$repo = Split-Path -Parent $root
+$out = Join-Path $repo "build\e2e"
+
+Remove-Item -Recurse -Force $out -ErrorAction SilentlyContinue
+New-Item -ItemType Directory -Force -Path $out | Out-Null
+
+$sources = @(
+    (Join-Path $root "stubs\android\os\Handler.java"),
+    (Join-Path $repo "src\com\neuromix\ai\AutomixController.java"),
+    (Join-Path $root "AutomixLogicTest.java")
+)
+& javac -encoding UTF-8 -d $out $sources
+if ($LASTEXITCODE -ne 0) { throw "javac e2e fallo" }
+
+& java -cp $out com.neuromix.ai.AutomixLogicTest
+if ($LASTEXITCODE -ne 0) { throw "AutomixLogicTest fallo" }
+
+& python (Join-Path $root "contract_checks.py")
+if ($LASTEXITCODE -ne 0) { throw "contract_checks fallo" }
+
+& python (Join-Path $repo ".opencode\skills\replica-diff\parity.py") (Join-Path $repo "replica\features.csv")
+if ($LASTEXITCODE -ne 0) { throw "parity fallo" }
+
+Write-Host "SUITE COMPLETA OK"

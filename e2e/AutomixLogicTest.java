@@ -1,0 +1,281 @@
+package com.neuromix.ai;
+
+import android.os.Handler;
+
+import java.lang.reflect.Field;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * Pruebas de la máquina de estados del Automix en JVM pura.
+ * No sustituye la prueba en dispositivo: cubre temporización, crossfade,
+ * SYNC, repeticiones y el botón DETENER durante una transición.
+ */
+public final class AutomixLogicTest {
+
+    private static int passed;
+    private static final List<String> failures = new ArrayList<String>();
+
+    static final class FakeHost implements AutomixController.Host {
+        final Map<String, Double> position = new HashMap<String, Double>();
+        final Map<String, Double> duration = new HashMap<String, Double>();
+        final Map<String, Double> baseBpm = new HashMap<String, Double>();
+        final Map<String, Double> currentBpm = new HashMap<String, Double>();
+        final Map<String, Double> energy = new HashMap<String, Double>();
+        final Map<String, Integer> tempo = new HashMap<String, Integer>();
+        final Set<String> playing = new HashSet<String>();
+        final List<String> actions = new ArrayList<String>();
+        int cross;
+        boolean decksReady = true;
+        boolean ensureDecks = true;
+        boolean prepareIncoming = true;
+        String markPlayed;
+        String lastLoaded;
+
+        public boolean decksReady() { return decksReady; }
+        public boolean isPlaying(String id) { return playing.contains(id); }
+        public double positionSec(String id) { return get(position, id); }
+        public double durationSec(String id) { return get(duration, id); }
+        public double baseBpm(String id) { return get(baseBpm, id); }
+        public double currentBpm(String id) { return get(currentBpm, id); }
+        public double energy(String id) { return get(energy, id); }
+        public int tempoPercent(String id) {
+            Integer v = tempo.get(id);
+            return v == null ? 100 : v.intValue();
+        }
+        public int crossProgress() { return cross; }
+        public void setCross(int value) { cross = Math.max(0, Math.min(100, value)); }
+        public void setTempo(String id, int pct) { tempo.put(id, pct); }
+        public void setAutoGain(String id, float gain) { }
+        public void seek(String id, double sec) { }
+        public void play(String id) { playing.add(id); }
+        public void pause(String id) { playing.remove(id); }
+        public void status(String message) { actions.add("STATUS " + message); }
+        public void action(String message) { actions.add(message); }
+        public boolean ensureDecks() { return ensureDecks; }
+        public boolean prepareIncoming(String id) { lastLoaded = id; return prepareIncoming; }
+        public void markPlayed(String id) { markPlayed = id; }
+        public String trackLabel(String id) { return "pista-" + id; }
+
+        String allActions() {
+            StringBuilder sb = new StringBuilder();
+            for (String a : actions) sb.append(a).append('\n');
+            return sb.toString();
+        }
+
+        private static double get(Map<String, Double> map, String id) {
+            Double v = map.get(id);
+            return v == null ? 0 : v.doubleValue();
+        }
+    }
+
+    private static FakeHost host() {
+        FakeHost h = new FakeHost();
+        h.duration.put("A", 100.0);
+        h.duration.put("B", 100.0);
+        h.position.put("A", 0.0);
+        h.position.put("B", 0.0);
+        h.baseBpm.put("A", 120.0);
+        h.baseBpm.put("B", 100.0);
+        h.currentBpm.put("A", 120.0);
+        h.currentBpm.put("B", 100.0);
+        h.energy.put("A", 1.0);
+        h.energy.put("B", 1.0);
+        h.tempo.put("A", 100);
+        h.tempo.put("B", 100);
+        return h;
+    }
+
+    /** Hace que la transición termine en la primera pasada, sin dormir 8 s. */
+    private static void rewindTransition(AutomixController controller) {
+        try {
+            Field f = AutomixController.class.getDeclaredField("transitionStart");
+            f.setAccessible(true);
+            f.setLong(controller, System.currentTimeMillis() - 60000L);
+        } catch (Exception e) {
+            throw new RuntimeException(e);
+        }
+    }
+
+    private static void check(String name, boolean condition, String detail) {
+        if (condition) {
+            passed++;
+            System.out.println("PASS  " + name);
+        } else {
+            failures.add(name + " :: " + detail);
+            System.out.println("FAIL  " + name + " :: " + detail);
+        }
+    }
+
+    public static void main(String[] args) {
+        manualTransition();
+        stopDuringTransition();
+        tempoRangeClamp();
+        autoSyncOff();
+        repeatFalseStops();
+        randomStylePicksRealStyle();
+        backspinTempoRecovers();
+        maxSongTriggersEarly();
+
+        System.out.println("\n" + passed + " passed, " + failures.size() + " failed");
+        if (!failures.isEmpty()) {
+            for (String f : failures) System.out.println("  - " + f);
+            System.exit(1);
+        }
+    }
+
+    private static void manualTransition() {
+        FakeHost h = host();
+        h.position.put("A", 95.0);
+        Handler handler = new Handler();
+        AutomixController c = new AutomixController(h, handler);
+
+        c.performOnce();
+        check("F02 transición manual dispara", h.allActions().contains("TRANSICIÓN A → B"),
+                h.allActions());
+        check("F02 entrante suena", h.playing.contains("B"), h.playing.toString());
+
+        rewindTransition(c);
+        handler.drain();
+
+        check("F02 cross termina en B", h.cross == 100, "cross=" + h.cross);
+        check("F02 saliente se pausa", !h.playing.contains("A"), h.playing.toString());
+        check("F02 pista saliente al historial", "A".equals(h.markPlayed),
+                String.valueOf(h.markPlayed));
+        check("F02 deck B al mando", h.allActions().contains("Deck B al mando"),
+                h.allActions());
+    }
+
+    private static void stopDuringTransition() {
+        FakeHost h = host();
+        Handler handler = new Handler();
+        AutomixController c = new AutomixController(h, handler);
+
+        c.performOnce();
+        check("F05 transición en curso", h.playing.contains("B"), h.playing.toString());
+        c.stop();
+        check("F05 DETENER pausa el entrante", !h.playing.contains("B"),
+                "B sigue sonando tras DETENER: " + h.playing);
+        check("F05 DETENER restaura cross al saliente", h.cross == 0,
+                "cross=" + h.cross + " (esperado 0)");
+        check("F05 DETENER libera la máquina", !c.isActive(), "active=true");
+    }
+
+    private static void tempoRangeClamp() {
+        FakeHost h = host();
+        h.baseBpm.put("B", 100.0);
+        h.currentBpm.put("A", 180.0);
+        Handler handler = new Handler();
+        AutomixController c = new AutomixController(h, handler);
+        c.setTempoRange(60, 140);
+
+        c.performOnce();
+        check("F04 auto-sync respeta rango", h.tempo.get("B") != null
+                && h.tempo.get("B") <= 140, "tempo B=" + h.tempo.get("B"));
+    }
+
+    private static void autoSyncOff() {
+        FakeHost h = host();
+        h.currentBpm.put("A", 180.0);
+        AutomixController c = new AutomixController(h, new Handler());
+        c.setAutoSync(false);
+
+        c.performOnce();
+        check("F04 SYNC OFF no toca tempo", h.tempo.get("B") == 100,
+                "tempo B=" + h.tempo.get("B"));
+    }
+
+    private static void repeatFalseStops() {
+        FakeHost h = host();
+        h.position.put("A", 98.0);
+        Handler handler = new Handler();
+        AutomixController c = new AutomixController(h, handler);
+        c.setRepeat(false);
+
+        c.start();
+        check("F01 INICIAR activa automix", c.isActive(), "active=false");
+        c.tick();
+        rewindTransition(c);
+        handler.drain();
+        check("F01 sin repetir se detiene", !c.isActive(), "active=true");
+        check("F01 avisa del alto", h.allActions().contains("AUTOMIX DETENIDO"),
+                h.allActions());
+    }
+
+    private static void setField(Object target, String name, Object value) {
+        try {
+            Field f = target.getClass().getDeclaredField(name);
+            f.setAccessible(true);
+            f.set(target, value);
+        } catch (Exception e) {
+            throw new RuntimeException(e);
+        }
+    }
+
+    private static Object getField(Object target, String name) {
+        try {
+            Field f = target.getClass().getDeclaredField(name);
+            f.setAccessible(true);
+            return f.get(target);
+        } catch (Exception e) {
+            throw new RuntimeException(e);
+        }
+    }
+
+    private static void randomStylePicksRealStyle() {
+        FakeHost h = host();
+        AutomixController c = new AutomixController(h, new Handler());
+        setField(c, "style", 9); // ALEATORIO
+
+        c.performOnce();
+        int chosen = ((Integer) getField(c, "activeStyle")).intValue();
+        check("F02 ALEATORIO elige un estilo real", chosen >= 0 && chosen <= 8,
+                "activeStyle=" + chosen);
+        check("F02 ALEATORIO no se anuncia a sí mismo",
+                !h.allActions().contains("TRANSICIÓN A → B · ALEATORIO"), h.allActions());
+    }
+
+    private static void backspinTempoRecovers() {
+        FakeHost h = host();
+        h.setCross(0);
+        h.position.put("A", 50.0);
+        Handler handler = new Handler();
+        AutomixController c = new AutomixController(h, handler);
+        setField(c, "style", 7); // BACKSPIN
+        c.performOnce();
+
+        Runnable step = (Runnable) getField(c, "transitionStep");
+        setField(c, "transitionStart", System.currentTimeMillis() - 4000L);
+        step.run();
+        int dipped = h.tempo.get("A") == null ? 100 : h.tempo.get("A");
+        check("F02 BACKSPIN baja el tempo saliente", dipped <= 85, "tempo A=" + dipped);
+
+        setField(c, "transitionStart", System.currentTimeMillis() - 60000L);
+        step.run();
+        int restored = h.tempo.get("A") == null ? 100 : h.tempo.get("A");
+        check("F02 BACKSPIN restaura el tempo", restored == 100, "tempo A=" + restored);
+    }
+
+    private static void maxSongTriggersEarly() {
+        FakeHost h = host();
+        h.setCross(0);
+        h.position.put("A", 190.0);
+        h.duration.put("A", 400.0);
+        h.duration.put("B", 400.0);
+        AutomixController c = new AutomixController(h, new Handler());
+        c.setMaxSongIndex(1); // 3 min
+        check("F04 etiqueta de duración máxima", "3 min".equals(c.maxSongLabel()),
+                c.maxSongLabel());
+
+        c.start();
+        c.tick();
+        check("F04 tope de canción dispara transición", h.playing.contains("B"),
+                h.playing.toString());
+        check("F04 tope de canción se anuncia", h.allActions().contains("TRANSICIÓN A → B"),
+                h.allActions());
+    }
+}
