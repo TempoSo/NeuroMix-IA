@@ -54,6 +54,9 @@ public final class AutomixLogicTest {
         public void setCross(int value) { cross = Math.max(0, Math.min(100, value)); }
         public void setTempo(String id, int pct) { tempo.put(id, pct); }
         public void setAutoGain(String id, float gain) { }
+        public void setEqBand(String id, int band, int gain) { }
+        public void setFilter(String id, boolean on, int strength) { }
+        public void setReverb(String id, boolean on) { }
         public void seek(String id, double sec) { }
         public void play(String id) { playing.add(id); }
         public void pause(String id) { playing.remove(id); }

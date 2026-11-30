@@ -593,6 +593,38 @@ final class DeckView extends LinearLayout {
         }
     }
 
+    /** Ajusta la ganancia de una banda del ecualizador (0..numberOfBands-1). */
+    void setEqBand(int band, int gain) {
+        if (equalizer == null) applyFx();
+        if (equalizer == null) return;
+        try {
+            if (band < 0 || band >= equalizer.getNumberOfBands()) return;
+            equalizer.setBandLevel((short) band, (short) (gain * 100)); // gain en centésimas de dB
+        } catch (Exception ignored) {
+        }
+    }
+
+    /** Activa/desactiva el filtro (BassBoost) con fuerza variable. */
+    void setFilter(boolean on, int strength) {
+        if (bassBoost == null) applyFx();
+        if (bassBoost == null) return;
+        try {
+            bassBoost.setEnabled(on);
+            if (on) bassBoost.setStrength((short) Math.min(1000, Math.max(0, strength)));
+        } catch (Exception ignored) {
+        }
+    }
+
+    /** Activa/desactiva el reverb. */
+    void setReverb(boolean on) {
+        if (reverb == null) applyFx();
+        if (reverb == null) return;
+        try {
+            reverb.setEnabled(on);
+        } catch (Exception ignored) {
+        }
+    }
+
     void updateInfo() {
         double base = analysis == null ? 0 : analysis.bpm;
         double bpmNow = base * tempoMul;

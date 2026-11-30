@@ -2215,6 +2215,9 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
 
     public void setTempo(String id, int pct) { deck(id).setTempoPercent(pct); }
     public void setAutoGain(String id, float gain) { deck(id).setAutoGain(gain); }
+    public void setEqBand(String id, int band, int gain) { deck(id).setEqBand(band, gain); }
+    public void setFilter(String id, boolean on, int strength) { deck(id).setFilter(on, strength); }
+    public void setReverb(String id, boolean on) { deck(id).setReverb(on); }
     public void seek(String id, double sec) { deck(id).seek(sec); }
     public void play(String id) { deck(id).play(); }
     public void pause(String id) { deck(id).pause(); }

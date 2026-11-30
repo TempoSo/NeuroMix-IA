@@ -24,6 +24,9 @@ final class AutomixController {
         void setCross(int value);
         void setTempo(String id, int pct);
         void setAutoGain(String id, float gain);
+        void setEqBand(String id, int band, int gain);
+        void setFilter(String id, boolean on, int strength);
+        void setReverb(String id, boolean on);
         void seek(String id, double sec);
         void play(String id);
         void pause(String id);
@@ -442,17 +445,25 @@ final class AutomixController {
                 eased = smooth(t);
                 host.setAutoGain(current, 1f - 0.55f * (float) Math.sin(Math.PI * t));
                 host.setAutoGain(incoming, 0.6f + 0.4f * t);
+                // EQ real: baja las bandas del deck saliente.
+                host.setEqBand(current, 0, (int) (-12 * t)); // graves
+                host.setEqBand(current, 1, (int) (-8 * t));  // medios
+                host.setEqBand(current, 2, (int) (-6 * t));  // agudos
                 break;
             case 2: // Filtro: corte progresivo del saliente
                 eased = smooth(t);
                 host.setAutoGain(current, 1f - 0.85f * (float) Math.pow(t, 1.6));
                 host.setAutoGain(incoming, 0.5f + 0.5f * t);
+                // Filtro real: activa el filtro en el deck saliente.
+                host.setFilter(current, true, (int) (1000 * t));
                 break;
             case 3: // Eco: pulsos en el entrante
                 eased = smooth(t);
                 float pulse = 0.55f + 0.45f * (float) Math.sin(t * Math.PI * 8f);
                 host.setAutoGain(current, 1f - 0.5f * t);
                 host.setAutoGain(incoming, clamp((0.35f + 0.65f * t) * pulse, 0f, 1.4f));
+                // Reverb real: activa el reverb en el deck entrante.
+                host.setReverb(incoming, true);
                 break;
             case 4: // Disuelve: lineal
                 eased = t;
