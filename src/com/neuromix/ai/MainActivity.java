@@ -30,6 +30,7 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.TextView;
+import android.widget.ProgressBar;
 import android.widget.Toast;
 
 import java.util.ArrayList;
@@ -110,6 +111,7 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
     private TextView lastAction;
     private TextView startLabel;
     private TextView libraryStatus;
+    private ProgressBar libraryProgress;
     private TextView upNextText;
     private TextView recStatus;
     private TextView recPreview;
@@ -906,6 +908,11 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
 
         libraryStatus = text("0 Canciones · —", palette.muted, 11);
         card.addView(libraryStatus);
+        libraryProgress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        libraryProgress.setMax(100);
+        libraryProgress.setProgress(0);
+        libraryProgress.setVisibility(View.GONE);
+        card.addView(libraryProgress, matchWidth());
 
         // Acción principal, selector de orden, filtros y menú de overflow.
         HorizontalScrollView toolsScroll = new HorizontalScrollView(this);
@@ -1279,13 +1286,30 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
             return;
         }
         onStatus("Analizando " + pending.size() + " pistas…");
+        if (libraryProgress != null) {
+            libraryProgress.setVisibility(View.VISIBLE);
+            libraryProgress.setMax(pending.size());
+            libraryProgress.setProgress(0);
+        }
         executor.execute(new Runnable() {
             public void run() {
-                for (Track t : pending) analyze(t);
+                int done = 0;
+                for (Track t : pending) {
+                    analyze(t);
+                    done++;
+                    final int progress = done;
+                    handler.post(new Runnable() {
+                        public void run() {
+                            if (libraryProgress != null) libraryProgress.setProgress(progress);
+                            onStatus("Analizando " + progress + "/" + pending.size() + " pistas…");
+                        }
+                    });
+                }
                 handler.post(new Runnable() {
                     public void run() {
                         updateAutomixRanges();
                         refreshLibrary();
+                        if (libraryProgress != null) libraryProgress.setVisibility(View.GONE);
                         action("Biblioteca analizada: " + pending.size() + " pistas");
                     }
                 });
