@@ -1,11 +1,14 @@
 package com.neuromix.ai;
 
 import android.content.Context;
+import android.content.res.Resources;
 import android.graphics.Color;
+import android.os.Build;
 
 /**
- * Paleta fija de consola DJ: grafito neutro, azul para la acción y un color por
- * deck. No depende del wallpaper, así la interfaz se lee igual en todo móvil.
+ * Consola grafito con Material You ligero: las superficies son fijas y solo los
+ * acentos (decks, estados activos y tarjetas de modo) salen del wallpaper.
+ * En API < 31 se usan azul y ámbar.
  */
 final class Palette {
 
@@ -50,13 +53,47 @@ final class Palette {
         int accentA = 0xFF5296F7;   // deck 1: azul
         int accentB = 0xFFFF9F43;   // deck 2: ámbar
         int highlight = 0xFF5296F7; // acción / estado activo
+        int[] monetTiles = null;
+
+        if (Build.VERSION.SDK_INT >= 31) {
+            try {
+                Resources r = ctx.getResources();
+                Resources.Theme t = ctx.getTheme();
+                int a = r.getColor(android.R.color.system_accent1_400, t);
+                int b = r.getColor(android.R.color.system_accent3_400, t);
+                int h = r.getColor(android.R.color.system_accent1_300, t);
+                // Tonos 500/700: el texto blanco de las tarjetas sigue legible.
+                monetTiles = new int[]{
+                        r.getColor(android.R.color.system_accent3_500, t),
+                        r.getColor(android.R.color.system_accent3_700, t),
+                        r.getColor(android.R.color.system_accent1_500, t),
+                        r.getColor(android.R.color.system_accent1_700, t),
+                        r.getColor(android.R.color.system_accent2_500, t),
+                        r.getColor(android.R.color.system_accent2_700, t)};
+                accentA = a;
+                accentB = b;
+                highlight = h;
+            } catch (Exception ignored) {
+                // Fabricantes con skin propio pueden no exponer system_*.
+                monetTiles = null;
+            }
+        }
+
         int surface = 0xFF121212;
         int surfaceAlt = 0xFF1A1A1A;
         int text = 0xFFF2F2F2;
         int muted = 0xFF9A989E;
         int line = 0xFF3A383D;
-        return new Palette(accentA, accentB, highlight, surface, surfaceAlt, text, muted,
-                line, contrastOn(highlight));
+        Palette p = new Palette(accentA, accentB, highlight, surface, surfaceAlt, text,
+                muted, line, contrastOn(highlight));
+        if (monetTiles != null) {
+            int[][] tiles = {p.starterTile, p.classicTile, p.automixTile};
+            for (int i = 0; i < tiles.length; i++) {
+                tiles[i][0] = monetTiles[i * 2];
+                tiles[i][1] = monetTiles[i * 2 + 1];
+            }
+        }
+        return p;
     }
 
     /** Negro o blanco, según el acento, para que el texto activo siempre se lea. */

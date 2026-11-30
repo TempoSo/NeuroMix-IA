@@ -114,7 +114,7 @@ mientras mezclas, sin salir de la vista principal.
 ### Material You
 
 `Palette.of()` fija superficies `#121212`/`#1A1A1A` y lee solo los acentos
-`system_accent1_400`, `system_accent2_400` y `system_accent1_300` de Monet.
+`system_accent1_400`, `system_accent3_400` y `system_accent1_300` de Monet (las tarjetas de modo usan los tonos 500/700).
 Así un wallpaper verde oliva no tiñe toda la pantalla: el acento queda reservado
 a decks activos, ondas, platos y botones encendidos. `buildTopBar()` aplica
 `WindowInsets` (status bar, notch y barra de gestos) para que nada se encime.
