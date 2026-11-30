@@ -1,17 +1,11 @@
 package com.neuromix.ai;
 
 import android.content.Context;
-import android.content.res.Resources;
 import android.graphics.Color;
-import android.os.Build;
 
 /**
- * Paleta con superficies grafito estables y acentos Material You.
- *
- * El fondo NO toma el color del wallpaper: así un fondo verde oliva no tiñe
- * toda la interfaz. Monet solo aporta los acentos (Deck A / Deck B / acciones),
- * que se usan en estados activos, ondas y platos. En API < 31 se usa una
- * paleta fija cyan / magenta / amarillo.
+ * Paleta fija de consola DJ: grafito neutro, azul para la acción y un color por
+ * deck. No depende del wallpaper, así la interfaz se lee igual en todo móvil.
  */
 final class Palette {
 
@@ -24,11 +18,19 @@ final class Palette {
     final int muted;        // texto secundario con contraste alto
     final int line;         // bordes / separadores muy sutiles
     final int onAccent;     // texto legible sobre el acento
-    final boolean dynamic;  // true si los acentos vienen del wallpaper
+    final int stage = 0xFF302E31;     // fondo de la consola (zona de platos)
+    final int header = 0xFF121212;    // cabecera y bandas oscuras
+    final int control = 0xFF232124;   // relleno de botones físicos
+    final int outline = 0xFF0C0C0D;   // contorno de botones y platos
+    final int rim = 0xFF55535A;       // aro claro de platos y controles
+    // Degradados de las tarjetas de modo: {inicio, fin}
+    final int[] starterTile = {0xFF2BD4A7, 0xFF1596A8};
+    final int[] classicTile = {0xFF6AA8FF, 0xFF3B6FE0};
+    final int[] automixTile = {0xFFA98BFF, 0xFF6D4FD6};
 
     private Palette(int accentA, int accentB, int highlight, int surface,
                     int surfaceAlt, int text, int muted, int line,
-                    int onAccent, boolean dynamic) {
+                    int onAccent) {
         this.accentA = accentA;
         this.accentB = accentB;
         this.highlight = highlight;
@@ -38,7 +40,6 @@ final class Palette {
         this.muted = muted;
         this.line = line;
         this.onAccent = onAccent;
-        this.dynamic = dynamic;
     }
 
     int accent(String deckId) {
@@ -46,32 +47,16 @@ final class Palette {
     }
 
     static Palette of(Context ctx) {
-        int a1 = 0xFF00D4FF;   // azul eléctrico (Convx)
-        int a2 = 0xFF00FF9D;   // verde neón (Lune)
-        int hi = 0xFF00D4FF;   // mismo que acento principal
-        boolean dynamic = false;
-
-        if (Build.VERSION.SDK_INT >= 31) {
-            try {
-                Resources r = ctx.getResources();
-                Resources.Theme t = ctx.getTheme();
-                a1 = r.getColor(android.R.color.system_accent1_400, t);
-                a2 = r.getColor(android.R.color.system_accent2_400, t);
-                hi = r.getColor(android.R.color.system_accent1_300, t);
-                dynamic = true;
-            } catch (Exception ignored) {
-                // Fabricantes con skin propio pueden no exponer system_*.
-            }
-        }
-
-        int surface = 0xFF0A0A0F;      // casi negro, OLED-friendly (Convx/Lune)
-        int surfaceAlt = 0xFF141419;   // tarjeta semi-transparente
-        int text = 0xFFE8E8E8;
-        int muted = 0xFF6B6B6B;
-        int line = 0xFF252530;
-        int onAccent = contrastOn(hi);
-        return new Palette(a1, a2, hi, surface, surfaceAlt, text, muted, line,
-                onAccent, dynamic);
+        int accentA = 0xFF5296F7;   // deck 1: azul
+        int accentB = 0xFFFF9F43;   // deck 2: ámbar
+        int highlight = 0xFF5296F7; // acción / estado activo
+        int surface = 0xFF121212;
+        int surfaceAlt = 0xFF1A1A1A;
+        int text = 0xFFF2F2F2;
+        int muted = 0xFF9A989E;
+        int line = 0xFF3A383D;
+        return new Palette(accentA, accentB, highlight, surface, surfaceAlt, text, muted,
+                line, contrastOn(highlight));
     }
 
     /** Negro o blanco, según el acento, para que el texto activo siempre se lea. */

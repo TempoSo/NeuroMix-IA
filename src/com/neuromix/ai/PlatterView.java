@@ -5,7 +5,6 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
-import android.graphics.RectF;
 import android.graphics.Shader;
 import android.view.View;
 
@@ -21,44 +20,26 @@ final class PlatterView extends View {
     private final Paint label = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint dot = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint coverBorder = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final RectF coverRect = new RectF();
+    private final Palette palette;
 
     private int accent = Color.CYAN;
-    private int highlight = Color.YELLOW;
     private float rotation;
     private String letter = "A";
     private String coverText = "A";
 
-    PlatterView(Context ctx) {
+    PlatterView(Context ctx, Palette palette) {
         super(ctx);
-        disc.setColor(Color.rgb(14, 16, 20));
+        this.palette = palette;
         ring.setStyle(Paint.Style.STROKE);
-        ring.setStrokeWidth(3f);
         groove.setStyle(Paint.Style.STROKE);
         groove.setStrokeWidth(1.5f);
-        groove.setColor(Color.argb(38, 255, 255, 255));
-        label.setColor(Color.rgb(26, 30, 38));
-        dot.setStyle(Paint.Style.FILL);
-        coverBorder.setStyle(Paint.Style.STROKE);
-        coverBorder.setStrokeWidth(1.5f);
-        coverBorder.setColor(Color.argb(120, 255, 255, 255));
+        groove.setColor(Color.argb(30, 255, 255, 255));
         textPaint.setTextAlign(Paint.Align.CENTER);
-        textPaint.setStyle(Paint.Style.FILL);
         textPaint.setFakeBoldText(true);
     }
 
     void setAccent(int color) {
         accent = color;
-        ring.setColor(color);
-        dot.setColor(color);
-        textPaint.setColor(Color.WHITE);
-        coverBorder.setColor(color);
-        invalidate();
-    }
-
-    void setHighlight(int color) {
-        highlight = color;
         invalidate();
     }
 
@@ -105,42 +86,45 @@ final class PlatterView extends View {
         float radius = Math.min(w, h) / 2f - 2f;
         if (radius <= 4f) return;
 
+        // Base, aro estroboscópico y aro claro: no giran.
+        disc.setColor(palette.outline);
         canvas.drawCircle(cx, cy, radius, disc);
-        canvas.drawCircle(cx, cy, radius - 1.5f, ring);
+        dot.setColor(palette.muted);
+        for (int i = 0; i < 90; i++) {
+            double a = Math.toRadians(i * 4 + rotation);
+            canvas.drawCircle(cx + (float) Math.cos(a) * radius * 0.935f,
+                    cy + (float) Math.sin(a) * radius * 0.935f,
+                    Math.max(1f, radius * 0.012f), dot);
+        }
+        ring.setColor(palette.text);
+        ring.setStrokeWidth(Math.max(2f, radius * 0.022f));
+        canvas.drawCircle(cx, cy, radius * 0.87f, ring);
 
-        canvas.drawCircle(cx, cy, radius * 0.78f, groove);
-        canvas.drawCircle(cx, cy, radius * 0.68f, groove);
-        canvas.drawCircle(cx, cy, radius * 0.58f, groove);
+        // Vinilo con surcos.
+        disc.setColor(palette.header);
+        canvas.drawCircle(cx, cy, radius * 0.85f, disc);
+        for (float g = 0.50f; g < 0.83f; g += 0.055f) {
+            canvas.drawCircle(cx, cy, radius * g, groove);
+        }
 
-        // Arco de progreso sobre el borde.
-        Paint arc = new Paint(Paint.ANTI_ALIAS_FLAG);
-        arc.setStyle(Paint.Style.STROKE);
-        arc.setStrokeWidth(Math.max(2f, radius * 0.06f));
-        arc.setColor(highlight);
-        arc.setStrokeCap(Paint.Cap.ROUND);
-        RectF arcBox = new RectF(cx - radius + 3, cy - radius + 3,
-                cx + radius - 3, cy + radius - 3);
-        canvas.drawArc(arcBox, -90f, Math.max(2f, rotation * 0.25f), false, arc);
-
-        float labelR = radius * 0.43f;
-        float size = labelR * 1.55f;
-        coverRect.set(cx - size / 2f, cy - size / 2f, cx + size / 2f, cy + size / 2f);
-        int darkA = darken(accent, 0.45f);
-        int darkB = darken(highlight, 0.40f);
-        label.setShader(new LinearGradient(coverRect.left, coverRect.top,
-                coverRect.right, coverRect.bottom, darkA, darkB, Shader.TileMode.CLAMP));
-        float corner = size * 0.16f;
-        canvas.drawRoundRect(coverRect, corner, corner, label);
+        // Etiqueta central (gira con la pista).
+        canvas.save();
+        canvas.rotate(rotation, cx, cy);
+        float labelR = radius * 0.42f;
+        label.setShader(new LinearGradient(cx - labelR, cy - labelR, cx + labelR, cy + labelR,
+                accent, darken(accent, 0.40f), Shader.TileMode.CLAMP));
+        canvas.drawCircle(cx, cy, labelR, label);
         label.setShader(null);
-        canvas.drawRoundRect(coverRect, corner, corner, coverBorder);
+        textPaint.setColor(palette.text);
+        textPaint.setTextSize(labelR * 0.55f);
+        canvas.drawText(coverText, cx, cy - labelR * 0.30f, textPaint);
+        dot.setColor(palette.text);
+        canvas.drawCircle(cx, cy + labelR * 0.68f, Math.max(2f, radius * 0.025f), dot);
+        canvas.restore();
 
-        textPaint.setTextSize(size * 0.40f);
-        canvas.drawText(coverText, cx, cy + textPaint.getTextSize() * 0.35f, textPaint);
-
-        double rad = Math.toRadians(rotation - 90f);
-        float dx = (float) (Math.cos(rad) * radius * 0.86f);
-        float dy = (float) (Math.sin(rad) * radius * 0.86f);
-        canvas.drawCircle(cx + dx, cy + dy, Math.max(3f, radius * 0.05f), dot);
+        // Eje.
+        dot.setColor(palette.text);
+        canvas.drawCircle(cx, cy, Math.max(3f, radius * 0.055f), dot);
     }
 
     private static int darken(int color, float factor) {

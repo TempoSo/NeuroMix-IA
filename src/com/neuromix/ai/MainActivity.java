@@ -1,8 +1,6 @@
 package com.neuromix.ai;
 
 import android.app.Activity;
-import android.app.WallpaperColors;
-import android.app.WallpaperManager;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
@@ -150,6 +148,9 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
     private FrameLayout content;
     private LinearLayout modeBody;
     private Button[] modeButtons;
+    private LinearLayout modeMenu;
+    private LinearLayout consoleDock;
+    private TextView topTitle;
     private int currentMode = MODE_AUTOMIX;
     private float savedBpm = 0;
 
@@ -223,11 +224,25 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         content.addView(page);
 
+        modeMenu = buildModeMenu();
+        content.addView(modeMenu, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP));
+
+        // Barra fija: PLAY 1 · crossfader · PLAY 2, siempre a mano.
+        consoleDock = new LinearLayout(this);
+        consoleDock.setOrientation(LinearLayout.VERTICAL);
+        consoleDock.setBackgroundColor(palette.stage);
+        consoleDock.setPadding(dp(10), dp(4), dp(10), dp(10));
+        applyBottomInset(consoleDock);
+        root.addView(consoleDock, matchWidth());
+
         miniPlayer = buildMiniPlayer();
         root.addView(miniPlayer, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         ensurePanels();
+        consoleDock.addView(mixerPanel, matchWidth());
         setContentView(root);
         if (Build.VERSION.SDK_INT >= 21) {
             getWindow().setStatusBarColor(palette.surface);
@@ -235,49 +250,99 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
         }
         showMode(currentMode);
         handler.post(ticker);
-        listenToWallpaper();
     }
 
     // ------------------------------------------------------------------
     // Navegación / modos
     // ------------------------------------------------------------------
 
+    /** Cabecera mínima: nombre del modo y el disco central que abre el menú. */
     private View buildTopBar() {
-        LinearLayout bar = new LinearLayout(this);
-        bar.setOrientation(LinearLayout.VERTICAL);
-        bar.setBackgroundColor(palette.surfaceAlt);
-        bar.setPadding(dp(14), dp(12), dp(14), dp(10));
+        FrameLayout bar = new FrameLayout(this);
+        bar.setBackgroundColor(palette.header);
+        bar.setPadding(dp(14), dp(8), dp(14), dp(8));
 
-        LinearLayout titleRow = row();
-        TextView title = text("NEUROMIX  //  IA LOCAL", palette.highlight, 17);
-        title.setTypeface(null, android.graphics.Typeface.BOLD);
-        titleRow.addView(title);
-        titleRow.addView(text("   " + (palette.dynamic ? "MATERIAL YOU" : "CLÁSICO"),
-                palette.muted, 10));
-        bar.addView(titleRow);
-        bar.addView(text("Mezclador on-device · sin servidores", palette.muted, 11));
+        topTitle = text("", palette.muted, 12);
+        topTitle.setTypeface(null, android.graphics.Typeface.BOLD);
+        bar.addView(topTitle, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER_VERTICAL | Gravity.START));
 
-        HorizontalScrollView scroll = new HorizontalScrollView(this);
-        LinearLayout chips = row();
+        View disc = new View(this);
+        GradientDrawable outer = new GradientDrawable();
+        outer.setShape(GradientDrawable.OVAL);
+        outer.setColor(palette.highlight);
+        outer.setStroke(dp(9), palette.outline);
+        disc.setBackground(outer);
+        disc.setContentDescription("Menú de modos");
+        disc.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                modeMenu.setVisibility(modeMenu.getVisibility() == View.VISIBLE
+                        ? View.GONE : View.VISIBLE);
+            }
+        });
+        bar.addView(disc, new FrameLayout.LayoutParams(dp(44), dp(44), Gravity.CENTER));
+        applyTopInset(bar);
+        return bar;
+    }
+
+    /** Menú desplegable: tres modos en tarjetas y los accesos secundarios debajo. */
+    private LinearLayout buildModeMenu() {
+        LinearLayout menu = new LinearLayout(this);
+        menu.setOrientation(LinearLayout.VERTICAL);
+        menu.setBackground(rounded(palette.header, 20));
+        menu.setPadding(dp(14), dp(14), dp(14), dp(14));
+        menu.setClickable(true);
+        menu.setElevation(dp(12));
+        menu.setVisibility(View.GONE);
+
         String[] labels = {"STARTER", "CLASSIC", "AUTOMIX", "BIBLIOTECA",
                 "FX", "REC", "AJUSTES"};
+        int[][] tiles = {palette.starterTile, palette.classicTile, palette.automixTile};
         modeButtons = new Button[labels.length];
+        LinearLayout cards = row();
+        LinearLayout links = row();
         for (int i = 0; i < labels.length; i++) {
             final int mode = i;
             Button b = new Button(this);
             b.setText(labels[i]);
-            b.setTextSize(11f);
-            b.setAllCaps(true);
+            b.setTextColor(palette.text);
+            b.setStateListAnimator(null);
+            b.setPadding(0, 0, 0, 0);
+            b.setMinWidth(0);
+            b.setMinimumWidth(0);
             b.setOnClickListener(new View.OnClickListener() {
                 public void onClick(View v) { showMode(mode); }
             });
             modeButtons[i] = b;
-            chips.addView(b);
+            boolean tile = i < tiles.length;
+            b.setTextSize(tile ? 13f : 11f);
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(
+                    0, dp(tile ? 88 : 44), 1f);
+            p.setMargins(dp(4), dp(4), dp(4), dp(4));
+            if (tile) {
+                GradientDrawable g = new GradientDrawable(
+                        GradientDrawable.Orientation.TL_BR, tiles[i]);
+                g.setCornerRadius(dp(14));
+                b.setBackground(g);
+                b.setTypeface(null, android.graphics.Typeface.BOLD);
+                cards.addView(b, p);
+            } else {
+                links.addView(b, p);
+            }
         }
-        scroll.addView(chips);
-        bar.addView(scroll);
-        applyTopInset(bar);
-        return bar;
+        menu.addView(cards, matchWidth());
+        menu.addView(links, matchWidth());
+        return menu;
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (modeMenu != null && modeMenu.getVisibility() == View.VISIBLE) {
+            modeMenu.setVisibility(View.GONE);
+            return;
+        }
+        super.onBackPressed();
     }
 
     /** Evita que el título choque con el reloj, el notch o la cámara frontal. */
@@ -291,8 +356,8 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
                 // Un overlay flotante (p. ej. grabador de pantalla) puede informar
                 // insets desproporcionados: se topan para no comerse la pantalla.
                 top = Math.min(top, dp(64));
-                view.setPadding(view.getPaddingLeft(), dp(12) + top,
-                        view.getPaddingRight(), dp(10));
+                view.setPadding(view.getPaddingLeft(), dp(8) + top,
+                        view.getPaddingRight(), dp(8));
                 return insets.consumeSystemWindowInsets();
             }
         });
@@ -322,24 +387,9 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
         deckA.setCompact(mode != MODE_CLASSIC);
         deckB.setCompact(mode != MODE_CLASSIC);
 
-        TextView hint = text(
-                mode == MODE_AUTOMIX
-                        ? "AUTOMIX  ·  modo dedicado"
-                        : mode == MODE_LIBRARY
-                        ? "BIBLIOTECA  ·  filtros y cola Up Next"
-                        : mode == MODE_FX
-                        ? "FX  ·  efectos y pads propios"
-                        : mode == MODE_REC
-                        ? "REC  ·  registro y mezcla"
-                        : mode == MODE_SETTINGS
-                        ? "AJUSTES  ·  tempo, curva, MIDI y mantenimiento"
-                        : mode == MODE_CLASSIC
-                        ? "CLASSIC  ·  vista detallada con ondas"
-                        : "STARTER  ·  vista simple",
-                palette.highlight, 12);
-        hint.setTypeface(null, android.graphics.Typeface.BOLD);
-        body.addView(hint);
-        body.addView(spacer(dp(8)));
+        if (modeMenu != null) modeMenu.setVisibility(View.GONE);
+        String[] titles = {"STARTER", "CLASSIC", "AUTOMIX", "BIBLIOTECA", "FX", "REC", "AJUSTES"};
+        topTitle.setText(titles[mode]);
 
         if (mode == MODE_AUTOMIX) {
             addPanel(body, nowPlayingPanel);
@@ -389,29 +439,23 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
                     toast("Deck B al frente");
                 }
             }));
-            body.addView(tabs, matchWidth());
-            body.addView(spacer(dp(6)));
-
-            // Consola tipo djay: los dos platos VAN JUNTOS en una sola fila y el
-            // crossfader queda debajo. Apilados en vertical, el mixer se salía
-            // de pantalla en los móviles estrechos.
-            LinearLayout decks = row();
-            decks.setGravity(Gravity.TOP);
-            // OJO: removeAllViews() solo suelta los hijos DIRECTOS del cuerpo.
             // Los decks viven dentro del contenedor "decks" anterior, así que
             // hay que desprenderlos antes de reutilizarlos o Android lanza
             // "The specified child already has a parent" al cambiar de modo.
+            LinearLayout decks = row();
+            decks.setGravity(Gravity.TOP);
             detach(deckA);
             detach(deckB);
-            deckA.setLayoutParams(halfWidth(dp(5), 0));
-            deckB.setLayoutParams(halfWidth(0, dp(5)));
+            deckA.setLayoutParams(halfWidth(0, dp(4)));
+            deckB.setLayoutParams(halfWidth(dp(4), 0));
             decks.addView(deckA);
             decks.addView(deckB);
             body.addView(decks, matchWidth());
-            body.addView(spacer(dp(10)));
-            body.addView(mixerPanel, matchWidth());
+            body.addView(spacer(dp(6)));
+            body.addView(tabs, matchWidth());
             if (mode == MODE_STARTER) {
                 body.addView(spacer(dp(10)));
+                detach(iaPanel);
                 body.addView(iaPanel, matchWidth());
             }
         }
@@ -423,18 +467,22 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
             }));
         }
 
+        modeBody.setBackgroundColor(showDecks ? palette.stage : palette.surface);
+        consoleDock.setVisibility(showDecks ? View.VISIBLE : View.GONE);
         if (miniPlayer != null) miniPlayer.setVisibility(showDecks ? View.GONE : View.VISIBLE);
-        // El mini-player ya recibió su inset al construirse; no se reaplica aquí
-        // porque puede inflarse y dejar el contenido en altura cero.
-        if (showDecks) applyBottomInset(body);
-
         body.invalidate();
         body.requestLayout();
 
         for (int i = 0; i < modeButtons.length; i++) {
             boolean on = i == mode;
-            modeButtons[i].setBackground(rounded(on ? palette.highlight : palette.line, 10));
-            modeButtons[i].setTextColor(on ? palette.onAccent : palette.muted);
+            if (i < 3) {
+                // Las tarjetas conservan su degradado; la activa lleva marco.
+                GradientDrawable g = (GradientDrawable) modeButtons[i].getBackground();
+                g.setStroke(on ? dp(3) : 0, palette.text);
+            } else {
+                modeButtons[i].setBackground(rounded(on ? palette.highlight : palette.control, 10));
+                modeButtons[i].setTextColor(on ? palette.onAccent : palette.text);
+            }
         }
     }
 
@@ -598,54 +646,56 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
     }
 
     private LinearLayout buildMixer() {
-        LinearLayout card = card(palette.surfaceAlt);
-        // Franja tipo consola: FX a los lados y fondo de mezcla, como en djay.
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+
         LinearLayout head = row();
         head.addView(action("FX", new View.OnClickListener() {
             public void onClick(View v) { showMode(MODE_FX); }
         }));
-        TextView title = text("FUNDIDO  ·  CROSSFADER", palette.highlight, 13);
-        title.setTypeface(null, android.graphics.Typeface.BOLD);
-        title.setLayoutParams(weight());
-        title.setGravity(Gravity.CENTER);
-        head.addView(title);
-        head.addView(action("FX", new View.OnClickListener() {
-            public void onClick(View v) { showMode(MODE_FX); }
-        }));
-        card.addView(head, matchWidth());
-
-        LinearLayout labels = row();
-        labels.addView(text("A", palette.accentA, 12));
-        TextView centerLabel = text("·  CENTRO  ·", palette.muted, 12);
-        centerLabel.setLayoutParams(weight());
-        centerLabel.setGravity(Gravity.CENTER_HORIZONTAL);
-        labels.addView(centerLabel);
-        labels.addView(text("B", palette.accentB, 12));
-        card.addView(labels);
-
-        crossfader = new SeekBar(this);
-        crossfader.setMax(100);
-        crossfader.setProgress(50);
-        crossfader.setOnSeekBarChangeListener(new SimpleSeek() {
-            public void onProgressChanged(SeekBar s, int p, boolean fromUser) {
-                applyCross();
-            }
-        });
-        card.addView(crossfader, matchWidth());
-
-        LinearLayout tail = row();
-        tail.addView(text("Mezcla de tempo", palette.muted, 11), weight());
-        tail.addView(action("MEZCLAR AHORA", new View.OnClickListener() {
+        mixerBars = text("2 barras", palette.muted, 11);
+        mixerBars.setGravity(Gravity.CENTER);
+        head.addView(mixerBars, weight());
+        head.addView(action("MEZCLAR", new View.OnClickListener() {
             public void onClick(View v) {
                 automix.performOnce();
                 refreshAutomixButtons();
             }
         }));
-        card.addView(tail, matchWidth());
-        mixerBars = text("2 barras", palette.muted, 10);
-        mixerBars.setGravity(Gravity.CENTER);
-        card.addView(mixerBars, matchWidth());
-        return card;
+        panel.addView(head, matchWidth());
+
+        crossfader = new SeekBar(this);
+        crossfader.setMax(100);
+        crossfader.setProgress(50);
+        crossfader.setContentDescription("Crossfader entre deck 1 y deck 2");
+        GradientDrawable handle = rounded(palette.rim, 6);
+        handle.setSize(dp(24), dp(52));
+        handle.setStroke(dp(8), palette.rim);
+        GradientDrawable mark = rounded(palette.text, 2);
+        android.graphics.drawable.LayerDrawable thumb = new android.graphics.drawable.LayerDrawable(
+                new android.graphics.drawable.Drawable[]{handle, mark});
+        thumb.setLayerInset(1, dp(10), dp(6), dp(10), dp(6));
+        crossfader.setThumb(thumb);
+        GradientDrawable slot = rounded(palette.control, 10);
+        slot.setStroke(dp(1), palette.rim);
+        crossfader.setBackground(slot);
+        crossfader.setProgressDrawable(new android.graphics.drawable.ColorDrawable(0));
+        crossfader.setSplitTrack(false);
+        crossfader.setPadding(dp(14), dp(2), dp(14), dp(2));
+        crossfader.setOnSeekBarChangeListener(new SimpleSeek() {
+            public void onProgressChanged(SeekBar s, int p, boolean fromUser) {
+                applyCross();
+            }
+        });
+
+        LinearLayout transport = row();
+        transport.addView(deckA.playButton(), new LinearLayout.LayoutParams(dp(62), dp(62)));
+        LinearLayout.LayoutParams fader = new LinearLayout.LayoutParams(0, dp(56), 1f);
+        fader.setMargins(dp(22), 0, dp(22), 0);
+        transport.addView(crossfader, fader);
+        transport.addView(deckB.playButton(), new LinearLayout.LayoutParams(dp(62), dp(62)));
+        panel.addView(transport, matchWidth());
+        return panel;
     }
 
     private LinearLayout buildIA() {
@@ -2355,21 +2405,6 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
         else if (requestCode == REQ_B) loadTrack(deckB, t);
     }
 
-    private void listenToWallpaper() {
-        if (Build.VERSION.SDK_INT < 31) return;
-        try {
-            WallpaperManager.getInstance(this).addOnColorsChangedListener(
-                    new WallpaperManager.OnColorsChangedListener() {
-                        public void onColorsChanged(WallpaperColors colors, int which) {
-                            handler.post(new Runnable() {
-                                public void run() { recreate(); }
-                            });
-                        }
-                    }, handler);
-        } catch (Exception ignored) {
-        }
-    }
-
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions,
                                            int[] grantResults) {
@@ -2514,11 +2549,12 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
     private Button tab(String label, boolean active, View.OnClickListener listener) {
         Button b = new Button(this);
         b.setText(label);
-        b.setTextSize(11f);
-        b.setMinimumWidth(dp(52));
-        b.setPadding(dp(8), dp(2), dp(8), dp(2));
-        b.setBackground(rounded(active ? palette.highlight : palette.line, 8));
-        b.setTextColor(active ? palette.onAccent : palette.text);
+        b.setAllCaps(false);
+        b.setTextSize(16f);
+        b.setTypeface(null, android.graphics.Typeface.BOLD);
+        b.setStateListAnimator(null);
+        b.setBackgroundColor(android.graphics.Color.TRANSPARENT);
+        b.setTextColor(active ? palette.highlight : palette.text);
         b.setOnClickListener(listener);
         b.setLayoutParams(weight());
         return b;
