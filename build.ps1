@@ -54,8 +54,7 @@ $aaptArgs = @(
     "--target-sdk-version", "35",
     "--version-code", "1",
     "--version-name", "1.0",
-    "--auto-add-overlay",
-    "-A", (Join-Path $root "assets\assets")
+    "--auto-add-overlay"
 )
 & (Join-Path $bt "aapt2.exe") $aaptArgs
 if ($LASTEXITCODE -ne 0) { Fail "aapt2 link fallo" }
