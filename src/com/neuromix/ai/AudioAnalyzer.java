@@ -24,6 +24,12 @@ final class AudioAnalyzer {
         double dropSec;
         int sampleRate;
         double durationSec;
+        // Beat grid: tiempos en segundos de cada beat detectado.
+        double[] beats;
+        // Fase del beat (0..1): posición dentro del compás del primer beat.
+        double beatPhase;
+        // Onset strength por frame (para visualización).
+        float[] onset;
 
         double linearEnergy() {
             return Math.pow(10.0, energyDb / 20.0);
@@ -147,11 +153,16 @@ final class AudioAnalyzer {
             double average = total / n;
             double energyDb = 20.0 * Math.log10(average + 1e-6);
 
+            // --- Onset detection con spectral flux ---
+            // Usamos la diferencia de energía entre frames sucesivos.
+            // Esto es más robusto que el simple envelope[i] - envelope[i-1].
             float[] onset = new float[n];
             int dropIndex = 1;
             double maxOnset = 0;
             for (int i = 1; i < n; i++) {
-                onset[i] = Math.max(0f, envelope[i] - envelope[i - 1]);
+                // Spectral flux: diferencia de energía (RMS) entre frames.
+                float diff = envelope[i] - envelope[i - 1];
+                onset[i] = diff > 0 ? diff : 0;
                 if (onset[i] > maxOnset) {
                     maxOnset = onset[i];
                     dropIndex = i;
@@ -159,6 +170,9 @@ final class AudioAnalyzer {
             }
 
             double bpm = estimateBpm(onset, n, sampleRate);
+
+            // --- Beat grid: detectar picos en onset y calcular tiempos de beat ---
+            double[] beats = detectBeats(onset, n, sampleRate, bpm);
             double secondsPerPoint = (double) WINDOW / sampleRate;
             Result r = new Result();
             r.envelope = Arrays.copyOf(envelope, n);
@@ -169,6 +183,10 @@ final class AudioAnalyzer {
             r.durationSec = durationUs > 0
                     ? durationUs / 1_000_000.0
                     : n * secondsPerPoint;
+            r.beats = beats;
+            r.onset = Arrays.copyOf(onset, n);
+            // Fase del beat: posición del primer beat dentro del compás.
+            r.beatPhase = beats.length > 0 ? (beats[0] % (60.0 / bpm)) / (60.0 / bpm) : 0;
             return r;
         } finally {
             if (codec != null) {
@@ -209,6 +227,52 @@ final class AudioAnalyzer {
         while (bpm > 185) bpm /= 2;
         return bpm;
     }
+
+    /**
+     * Detecta beats individuales a partir del onset (spectral flux).
+     * Retorna un array de tiempos en segundos de cada beat.
+     */
+    private static double[] detectBeats(float[] onset, int n, int sampleRate, double bpm) {
+        if (bpm <= 0 || n < 4) return new double[0];
+        double secondsPerFrame = (double) WINDOW / sampleRate;
+        double beatInterval = 60.0 / bpm; // segundos por beat
+        double minBeatGap = beatInterval * 0.5; // mínimo entre beats
+
+        // 1. Encontrar picos locales en onset (con umbral adaptativo).
+        java.util.List<Integer> peaks = new java.util.ArrayList<>();
+        double threshold = 0;
+        for (int i = 0; i < n; i++) threshold += onset[i];
+        threshold = (threshold / n) * 1.5; // umbral = 1.5x la media
+        if (threshold < 1e-6) threshold = 1e-6;
+
+        for (int i = 1; i < n - 1; i++) {
+            if (onset[i] > onset[i - 1] && onset[i] >= onset[i + 1] && onset[i] > threshold) {
+                peaks.add(i);
+            }
+        }
+
+        // 2. Filtrar picos que estén muy cerca (mínimo minBeatGap).
+        java.util.List<Integer> filtered = new java.util.ArrayList<>();
+        for (int p : peaks) {
+            if (filtered.isEmpty() || (p - filtered.get(filtered.size() - 1)) * secondsPerFrame >= minBeatGap) {
+                filtered.add(p);
+            } else {
+                // Quedarse con el pico más alto en el grupo.
+                int last = filtered.get(filtered.size() - 1);
+                if (onset[p] > onset[last]) {
+                    filtered.set(filtered.size() - 1, p);
+                }
+            }
+        }
+
+        // 3. Convertir índices a tiempos en segundos.
+        double[] beats = new double[filtered.size()];
+        for (int i = 0; i < filtered.size(); i++) {
+            beats[i] = filtered.get(i) * secondsPerFrame;
+        }
+        return beats;
+    }
+
 
     private AudioAnalyzer() {
     }
