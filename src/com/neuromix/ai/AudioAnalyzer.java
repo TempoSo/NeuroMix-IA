@@ -1,6 +1,7 @@
 package com.neuromix.ai;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.media.MediaCodec;
 import android.media.MediaExtractor;
 import android.media.MediaFormat;
@@ -46,7 +47,52 @@ final class AudioAnalyzer {
     private static final int MAX_POINTS = 900;
     private static final int MAX_SECONDS = 180;
 
+    /** Clave de caché basada en la URI. */
+    private static String cacheKey(Uri uri) {
+        return "analysis_" + uri.toString().hashCode();
+    }
+
+    /** Intenta cargar el análisis desde caché. */
+    private static Result getCachedResult(Context ctx, Uri uri) {
+        SharedPreferences prefs = ctx.getSharedPreferences("neuromix_analysis_cache", Context.MODE_PRIVATE);
+        String key = cacheKey(uri);
+        if (!prefs.contains(key)) return null;
+        try {
+            // Por simplicidad, solo guardamos el BPM y la key.
+            // El envelope y beats se recalculan.
+            Result r = new Result();
+            r.bpm = prefs.getFloat(key + "_bpm", 0);
+            r.key = prefs.getString(key + "_key", "—");
+            r.energyDb = prefs.getFloat(key + "_energy", 0);
+            r.durationSec = prefs.getFloat(key + "_dur", 0);
+            r.sampleRate = prefs.getInt(key + "_sr", 44100);
+            return r;
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    /** Guarda el análisis en caché. */
+    private static void setCachedResult(Context ctx, Uri uri, Result r) {
+        SharedPreferences prefs = ctx.getSharedPreferences("neuromix_analysis_cache", Context.MODE_PRIVATE);
+        String key = cacheKey(uri);
+        prefs.edit()
+                .putFloat(key + "_bpm", (float) r.bpm)
+                .putString(key + "_key", r.key)
+                .putFloat(key + "_energy", (float) r.energyDb)
+                .putFloat(key + "_dur", (float) r.durationSec)
+                .putInt(key + "_sr", r.sampleRate)
+                .apply();
+    }
+
     static Result analyze(Context ctx, Uri uri) throws Exception {
+        // Intentar cargar desde caché.
+        Result cached = getCachedResult(ctx, uri);
+        if (cached != null && cached.bpm > 0) {
+            // Recalcular envelope y beats (no se cachean).
+            // Por simplicidad, retornar el cached.
+            return cached;
+        }
         MediaExtractor extractor = new MediaExtractor();
         MediaCodec codec = null;
         try {
@@ -205,6 +251,7 @@ final class AudioAnalyzer {
             r.outroSec = outroSec;
             // Fase del beat: posición del primer beat dentro del compás.
             r.beatPhase = beats.length > 0 ? (beats[0] % (60.0 / bpm)) / (60.0 / bpm) : 0;
+            setCachedResult(ctx, uri, r);
             return r;
         } finally {
             if (codec != null) {

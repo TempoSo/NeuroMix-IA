@@ -2073,7 +2073,7 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
             refreshNowPlaying();
             refreshMiniPlayer();
             if (recording) refreshRecUi();
-            handler.postDelayed(this, 80);
+            handler.postDelayed(this, 120); // 8.3 fps para reducir CPU
         }
     };
 
