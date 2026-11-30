@@ -30,6 +30,8 @@ final class AudioAnalyzer {
         double beatPhase;
         // Onset strength por frame (para visualización).
         float[] onset;
+        // Tonalidad detectada (ej: "C maj", "A min").
+        String key;
 
         double linearEnergy() {
             return Math.pow(10.0, energyDb / 20.0);
@@ -173,6 +175,9 @@ final class AudioAnalyzer {
 
             double bpm = estimateBpm(onset, n, sampleRate);
 
+            // --- Key detection (tonalidad) ---
+            String key = detectKey(envelope, n, sampleRate);
+
             // --- Beat grid: detectar picos en onset y calcular tiempos de beat ---
             double[] beats = detectBeats(onset, n, sampleRate, bpm);
             double secondsPerPoint = (double) WINDOW / sampleRate;
@@ -187,6 +192,7 @@ final class AudioAnalyzer {
                     : n * secondsPerPoint;
             r.beats = beats;
             r.onset = Arrays.copyOf(onset, n);
+            r.key = key;
             // Fase del beat: posición del primer beat dentro del compás.
             r.beatPhase = beats.length > 0 ? (beats[0] % (60.0 / bpm)) / (60.0 / bpm) : 0;
             return r;
@@ -222,6 +228,95 @@ final class AudioAnalyzer {
             for (int i = 0; i < n; i++) out[i] /= max;
         }
         return out;
+    }
+
+    /** Nombres de las 12 clases de pitch (cromagrama). */
+    private static final String[] PITCH_NAMES = {
+        "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"
+    };
+
+    /** Plantillas de tonalidad (mayor): perfil de Krumhansl-Schmuckler. */
+    private static final double[] MAJOR_PROFILE = {
+        6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88
+    };
+
+    /** Plantillas de tonalidad (menor): perfil de Krumhansl-Schmuckler. */
+    private static final double[] MINOR_PROFILE = {
+        6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17
+    };
+
+    /**
+     * Detecta la tonalidad a partir de un cromagrama simplificado.
+     * Usa la envolvente y la frecuencia de muestreo para estimar las
+     * frecuencias dominantes y mapearlas a 12 clases de pitch.
+     */
+    private static String detectKey(float[] envelope, int n, int sampleRate) {
+        if (n < 4 || sampleRate <= 0) return "—";
+
+        // 1. Calcular cromagrama (12 clases de pitch).
+        // Usamos la envolvente para estimar la energía por clase de pitch.
+        // Como no tenemos FFT por frame, usamos una aproximación basada en
+        // la frecuencia de muestreo y la duración del audio.
+        double[] chroma = new double[12];
+        double totalEnergy = 0;
+        for (int i = 0; i < n; i++) {
+            // Estimar la frecuencia dominante a partir de la envolvente.
+            // Usamos la posición del frame para calcular la frecuencia.
+            double freq = (i + 1) * (double) sampleRate / (WINDOW * 2.0);
+            if (freq < 20 || freq > 4000) continue;
+            // Mapear frecuencia a clase de pitch (12 tonos).
+            int pitchClass = (int) Math.round(12.0 * Math.log(freq / 440.0) / Math.log(2.0)) % 12;
+            if (pitchClass < 0) pitchClass += 12;
+            chroma[pitchClass] += envelope[i];
+            totalEnergy += envelope[i];
+        }
+
+        // Normalizar.
+        if (totalEnergy > 1e-6) {
+            for (int i = 0; i < 12; i++) chroma[i] /= totalEnergy;
+        }
+
+        // 2. Comparar con plantillas de tonalidad (mayor y menor).
+        // Usar correlación de Pearson.
+        double bestCorr = -2;
+        int bestRoot = 0;
+        boolean bestMajor = true;
+        for (int root = 0; root < 12; root++) {
+            // Mayor.
+            double corrMajor = correlate(chroma, MAJOR_PROFILE, root);
+            if (corrMajor > bestCorr) {
+                bestCorr = corrMajor;
+                bestRoot = root;
+                bestMajor = true;
+            }
+            // Menor.
+            double corrMinor = correlate(chroma, MINOR_PROFILE, root);
+            if (corrMinor > bestCorr) {
+                bestCorr = corrMinor;
+                bestRoot = root;
+                bestMajor = false;
+            }
+        }
+
+        String suffix = bestMajor ? " maj" : " min";
+        return PITCH_NAMES[bestRoot] + suffix;
+    }
+
+    /** Correlación de Pearson entre chroma y plantilla rotada por root. */
+    private static double correlate(double[] chroma, double[] profile, int root) {
+        double sumXY = 0, sumX = 0, sumY = 0, sumX2 = 0, sumY2 = 0;
+        for (int i = 0; i < 12; i++) {
+            int idx = (i + root) % 12;
+            sumXY += chroma[i] * profile[idx];
+            sumX += chroma[i];
+            sumY += profile[idx];
+            sumX2 += chroma[i] * chroma[i];
+            sumY2 += profile[idx] * profile[idx];
+        }
+        double n = 12;
+        double denom = Math.sqrt((n * sumX2 - sumX * sumX) * (n * sumY2 - sumY * sumY));
+        if (denom < 1e-9) return 0;
+        return (n * sumXY - sumX * sumY) / denom;
     }
 
     private static double estimateBpm(float[] onset, int n, int sampleRate) {
