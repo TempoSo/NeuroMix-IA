@@ -68,6 +68,18 @@ final class Library {
                 t.favorite = parts.length > 1 && "1".equals(parts[1]);
                 if (parts.length > 3) t.artist = parts[3];
                 if (parts.length > 4) t.key = parts[4];
+                // Cargar BPM y análisis.
+                if (parts.length > 5) {
+                    try {
+                        double bpm = Double.parseDouble(parts[5]);
+                        if (bpm > 0) {
+                            t.analysis = new AudioAnalyzer.Result();
+                            t.analysis.bpm = bpm;
+                            t.analysis.key = parts.length > 6 ? parts[6] : "—";
+                        }
+                    } catch (Exception ignored) {
+                    }
+                }
                 lib.songs.add(t);
             } catch (Exception ignored) {
             }
@@ -94,11 +106,16 @@ final class Library {
             String safe = t.name.replace("\n", " ").replace("\t", " ");
             String artist = t.artist == null ? "—" : t.artist.replace("\n", " ").replace("\t", " ");
             String key = t.key == null ? "—" : t.key.replace("\n", " ").replace("\t", " ");
+            // Guardar BPM y análisis.
+            double bpm = (t.analysis != null) ? t.analysis.bpm : 0;
+            String analysisKey = (t.analysis != null && t.analysis.key != null) ? t.analysis.key : "—";
             sb.append(t.uri.toString()).append('\t')
                     .append(t.favorite ? '1' : '0').append('\t')
                     .append(safe).append('\t')
                     .append(artist).append('\t')
-                    .append(key).append('\n');
+                    .append(key).append('\t')
+                    .append(bpm).append('\t')
+                    .append(analysisKey).append('\n');
         }
         StringBuilder q = new StringBuilder();
         for (Track t : queue) q.append(songs.indexOf(t)).append(',');
