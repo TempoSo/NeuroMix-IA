@@ -382,6 +382,21 @@ final class AutomixController {
         }
     }
 
+    /** Tempo ramp: cambio gradual del tempo del deck saliente al entrante. */
+    private void tempoRamp(String from, String to, float t) {
+        if (!host.decksReady()) return;
+        double bpmFrom = host.currentBpm(from);
+        double bpmTo = host.currentBpm(to);
+        if (bpmFrom <= 0 || bpmTo <= 0) return;
+
+        // Ramp gradual del tempo del deck saliente hacia el del entrante.
+        int startPct = host.tempoPercent(from);
+        int targetPct = (int) Math.round(100.0 * bpmTo / bpmFrom);
+        targetPct = Math.max(50, Math.min(200, targetPct));
+        int rampPct = Math.round(startPct + (targetPct - startPct) * t);
+        host.setTempo(from, rampPct);
+    }
+
     private void beginTransition() {
         if (transitioning || !host.decksReady()) return;
         transitioning = true;
@@ -439,6 +454,9 @@ final class AutomixController {
         long elapsed = System.currentTimeMillis() - transitionStart;
         float t = Math.min(1f, (float) elapsed / transitionDurationMs);
         float eased;
+
+        // Phase locking: mantener los beats sincronizados durante la transición.
+        phaseLock(current, incoming);
 
         switch (activeStyle) {
             case 1: // EQ: baja el ecualizador del deck saliente a mitad
@@ -498,6 +516,9 @@ final class AutomixController {
                 eased = smooth(t);
                 break;
         }
+
+        // Tempo ramp: cambio gradual del tempo del deck saliente al entrante.
+        tempoRamp(current, incoming, t);
 
         host.setCross(Math.round(transitionFrom + (transitionTo - transitionFrom) * eased));
 
