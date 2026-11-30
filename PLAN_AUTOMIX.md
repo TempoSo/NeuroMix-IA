@@ -231,9 +231,20 @@ Hacer que el Automix funcione como el de djay: transiciones suaves, sincronizaci
 - `e2e/AutomixLogicTest.java` — tests de lógica del automix
 - `e2e/contract_checks.py` — tests de contratos
 
+## Referencia: Mixxx (mixxxdj/mixxx)
+- Mixxx es un software de DJ open source (GPL v2) para Windows/Linux/macOS, escrito en C++/Qt.
+- **NO podemos copiar código directamente** (GPL v2), pero podemos usar sus algoritmos como referencia.
+- Mixxx usa plugins VAMP para:
+  - **Beat detection**: Queen Mary Tempo/Beat Tracker, SoundTouch Beats.
+  - **Key detection**: Queen Mary Key Detector, KeyFinder.
+  - **Silence detection**: Intro/outro detection.
+- Estos algoritmos están bien documentados y son la base de djay también.
+- **Esto aligera el trabajo** porque ya sabemos qué algoritmos usar y cómo funcionan.
+
 ## Notas
 - Todo debe ser Java puro + Android APIs.
 - No usar librerías externas de audio (solo Android SDK).
 - Mantener la compatibilidad con API 24+.
 - El automix debe funcionar con MediaPlayer (no requiere motores de djay).
 - Cada fase es un pedazo independiente que se puede implementar y verificar por separado.
+- Usar Mixxx como referencia de algoritmos, NO copiar código.

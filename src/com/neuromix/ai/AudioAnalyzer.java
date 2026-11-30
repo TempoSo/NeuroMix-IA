@@ -153,15 +153,17 @@ final class AudioAnalyzer {
             double average = total / n;
             double energyDb = 20.0 * Math.log10(average + 1e-6);
 
-            // --- Onset detection con spectral flux ---
-            // Usamos la diferencia de energía entre frames sucesivos.
-            // Esto es más robusto que el simple envelope[i] - envelope[i-1].
+            // --- Onset detection con HPSS simplificado ---
+            // Aplicamos un filtro de paso alto a la envolvente para enfatizar
+            // los transientes (golpes) y reducir la melodía (armónicos).
+            // Esto mejora la detección de onset en música con mucha melodía.
+            float[] hpEnvelope = highPassFilter(envelope, n, 0.3f);
             float[] onset = new float[n];
             int dropIndex = 1;
             double maxOnset = 0;
             for (int i = 1; i < n; i++) {
-                // Spectral flux: diferencia de energía (RMS) entre frames.
-                float diff = envelope[i] - envelope[i - 1];
+                // Spectral flux sobre la envolvente filtrada.
+                float diff = hpEnvelope[i] - hpEnvelope[i - 1];
                 onset[i] = diff > 0 ? diff : 0;
                 if (onset[i] > maxOnset) {
                     maxOnset = onset[i];
@@ -200,20 +202,58 @@ final class AudioAnalyzer {
         }
     }
 
+    /**
+     * Filtro de paso alto simplificado (HPSS).
+     * Enfatiza los transientes (golpes) y reduce la melodía (armónicos).
+     * Usa un filtro de media móvil invertido.
+     */
+    private static float[] highPassFilter(float[] envelope, int n, float alpha) {
+        float[] out = new float[n];
+        float prev = 0;
+        for (int i = 0; i < n; i++) {
+            // Filtro de paso alto de primer orden: y[n] = alpha * (y[n-1] + x[n] - x[n-1])
+            out[i] = alpha * (prev + envelope[i] - (i > 0 ? envelope[i - 1] : 0));
+            prev = out[i];
+        }
+        // Normalizar para que no se pierda amplitud.
+        float max = 0;
+        for (int i = 0; i < n; i++) if (Math.abs(out[i]) > max) max = Math.abs(out[i]);
+        if (max > 1e-6) {
+            for (int i = 0; i < n; i++) out[i] /= max;
+        }
+        return out;
+    }
+
     private static double estimateBpm(float[] onset, int n, int sampleRate) {
         double minLag = Math.max(2, Math.floor(60.0 * sampleRate / (WINDOW * 190.0)));
         double maxLag = Math.min(n - 2, Math.ceil(60.0 * sampleRate / (WINDOW * 55.0)));
         if (maxLag <= minLag) return 0;
 
+        // --- Comb filter (más robusto que autocorrelación) ---
+        // Para cada lag, calculamos la correlación del onset con versiones
+        // desplazadas por ese lag en múltiples octavas (comb filter).
+        // Esto refuerza el tempo correcto y reduce falsos positivos.
         double bestScore = -1;
         int bestLag = (int) minLag;
         for (int lag = (int) minLag; lag <= (int) maxLag; lag++) {
             double score = 0;
-            for (int i = lag; i < n; i++) {
-                score += onset[i] * onset[i - lag];
+            // Comb filter: suma de correlaciones en múltiples octavas.
+            for (int octave = 1; octave <= 4; octave++) {
+                int oLag = lag * octave;
+                if (oLag >= n) break;
+                double corr = 0;
+                int count = 0;
+                for (int i = oLag; i < n; i++) {
+                    corr += onset[i] * onset[i - oLag];
+                    count++;
+                }
+                if (count > 0) {
+                    corr /= count;
+                    // Penalizar octavas superiores (menos relevantes).
+                    score += corr / octave;
+                }
             }
-            score /= (n - lag);
-            // Penaliza lagos muy cortos para evitar armónicos dobles.
+            // Penalizar lagos muy cortos para evitar armónicos dobles.
             score *= (1.0 - 0.15 * ((double) lag / maxLag));
             if (score > bestScore) {
                 bestScore = score;
@@ -236,7 +276,6 @@ final class AudioAnalyzer {
         if (bpm <= 0 || n < 4) return new double[0];
         double secondsPerFrame = (double) WINDOW / sampleRate;
         double beatInterval = 60.0 / bpm; // segundos por beat
-        double minBeatGap = beatInterval * 0.5; // mínimo entre beats
 
         // 1. Encontrar picos locales en onset (con umbral adaptativo).
         java.util.List<Integer> peaks = new java.util.ArrayList<>();
@@ -251,24 +290,58 @@ final class AudioAnalyzer {
             }
         }
 
-        // 2. Filtrar picos que estén muy cerca (mínimo minBeatGap).
-        java.util.List<Integer> filtered = new java.util.ArrayList<>();
-        for (int p : peaks) {
-            if (filtered.isEmpty() || (p - filtered.get(filtered.size() - 1)) * secondsPerFrame >= minBeatGap) {
-                filtered.add(p);
-            } else {
-                // Quedarse con el pico más alto en el grupo.
-                int last = filtered.get(filtered.size() - 1);
-                if (onset[p] > onset[last]) {
-                    filtered.set(filtered.size() - 1, p);
-                }
-            }
+        // 2. Phase locking: refinar beats usando el tempo estimado.
+        // Predecir la posición del siguiente beat y corregir si se desvía.
+        java.util.List<Integer> locked = new java.util.ArrayList<>();
+        double expectedBeat = 0; // tiempo esperado del primer beat
+        // Buscar el primer onset significativo como primer beat.
+        if (!peaks.isEmpty()) {
+            expectedBeat = peaks.get(0) * secondsPerFrame;
         }
 
-        // 3. Convertir índices a tiempos en segundos.
-        double[] beats = new double[filtered.size()];
-        for (int i = 0; i < filtered.size(); i++) {
-            beats[i] = filtered.get(i) * secondsPerFrame;
+        int searchRadius = (int) Math.ceil(beatInterval * 0.3 / secondsPerFrame); // ±30% del beat
+        if (searchRadius < 1) searchRadius = 1;
+
+        for (int beatIdx = 0; expectedBeat < n * secondsPerFrame; beatIdx++) {
+            int expectedFrame = (int) Math.round(expectedBeat / secondsPerFrame);
+            int start = Math.max(1, expectedFrame - searchRadius);
+            int end = Math.min(n - 2, expectedFrame + searchRadius);
+            int bestPeak = -1;
+            double bestOnset = threshold;
+            for (int i = start; i <= end; i++) {
+                if (onset[i] > bestOnset) {
+                    bestOnset = onset[i];
+                    bestPeak = i;
+                }
+            }
+            if (bestPeak >= 0) {
+                locked.add(bestPeak);
+            }
+            expectedBeat += beatInterval;
+        }
+
+        // 3. Si phase locking no encontró suficientes beats, usar los picos filtrados.
+        if (locked.size() < 4) {
+            // Fallback: filtrar picos por distancia mínima.
+            java.util.List<Integer> filtered = new java.util.ArrayList<>();
+            double minBeatGap = beatInterval * 0.5;
+            for (int p : peaks) {
+                if (filtered.isEmpty() || (p - filtered.get(filtered.size() - 1)) * secondsPerFrame >= minBeatGap) {
+                    filtered.add(p);
+                } else {
+                    int last = filtered.get(filtered.size() - 1);
+                    if (onset[p] > onset[last]) {
+                        filtered.set(filtered.size() - 1, p);
+                    }
+                }
+            }
+            locked = filtered;
+        }
+
+        // 4. Convertir índices a tiempos en segundos.
+        double[] beats = new double[locked.size()];
+        for (int i = 0; i < locked.size(); i++) {
+            beats[i] = locked.get(i) * secondsPerFrame;
         }
         return beats;
     }
