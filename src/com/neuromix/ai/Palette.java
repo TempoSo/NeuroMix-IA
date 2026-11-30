@@ -46,9 +46,9 @@ final class Palette {
     }
 
     static Palette of(Context ctx) {
-        int a1 = 0xFF4CC9F0;
-        int a2 = 0xFFFF6B9D;
-        int hi = 0xFFFFD166;
+        int a1 = 0xFF00D4FF;   // azul eléctrico (Convx)
+        int a2 = 0xFF00FF9D;   // verde neón (Lune)
+        int hi = 0xFF00D4FF;   // mismo que acento principal
         boolean dynamic = false;
 
         if (Build.VERSION.SDK_INT >= 31) {
@@ -64,11 +64,11 @@ final class Palette {
             }
         }
 
-        int surface = 0xFF121212;      // grafito profundo neutro
-        int surfaceAlt = 0xFF1A1A1A;   // tarjeta
-        int text = 0xFFF2F4F7;
-        int muted = 0xFFB9C2CF;
-        int line = 0xFF2A2F36;
+        int surface = 0xFF0A0A0F;      // casi negro, OLED-friendly (Convx/Lune)
+        int surfaceAlt = 0xFF141419;   // tarjeta semi-transparente
+        int text = 0xFFE8E8E8;
+        int muted = 0xFF6B6B6B;
+        int line = 0xFF252530;
         int onAccent = contrastOn(hi);
         return new Palette(a1, a2, hi, surface, surfaceAlt, text, muted, line,
                 onAccent, dynamic);

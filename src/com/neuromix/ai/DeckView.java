@@ -111,7 +111,7 @@ final class DeckView extends LinearLayout {
         platter = new PlatterView(ctx);
         platter.setLetter(id);
         platter.setLayoutParams(new FrameLayout.LayoutParams(
-                dp(ctx, 88), dp(ctx, 88), Gravity.CENTER));
+                dp(ctx, 120), dp(ctx, 120), Gravity.CENTER));
         platterBox.addView(platter);
         metaOverlay = text(ctx, "", p.text, 11);
         metaOverlay.setGravity(Gravity.CENTER);
@@ -140,34 +140,38 @@ final class DeckView extends LinearLayout {
 
         wave = new WaveformView(ctx);
         wave.setLayoutParams(new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(ctx, 60)));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(ctx, 80)));
         waveWrap = wave;
         addView(waveWrap);
 
         LinearLayout controls = row(ctx);
         play = new Button(ctx);
-        play.setText("PLAY");
+        play.setText("▶ Play");
+        play.setAllCaps(false);
         play.setOnClickListener(new OnClickListener() {
             public void onClick(View v) { togglePlay(); }
         });
         controls.addView(play, weight(ctx));
 
         Button cue = new Button(ctx);
-        cue.setText("CUE");
+        cue.setText("⏮ Cue");
+        cue.setAllCaps(false);
         cue.setOnClickListener(new OnClickListener() {
             public void onClick(View v) { seek(0); }
         });
         controls.addView(cue, weight(ctx));
 
         syncBtn = new Button(ctx);
-        syncBtn.setText("SYNC");
+        syncBtn.setText("⟳ Sync");
+        syncBtn.setAllCaps(false);
         syncBtn.setOnClickListener(new OnClickListener() {
             public void onClick(View v) { host.onSyncDeck(DeckView.this); }
         });
         controls.addView(syncBtn, weight(ctx));
 
         setBtn = new Button(ctx);
-        setBtn.setText("SET");
+        setBtn.setText("📍 Set");
+        setBtn.setAllCaps(false);
         setBtn.setOnClickListener(new OnClickListener() {
             public void onClick(View v) { host.onSetCue(DeckView.this); }
         });
