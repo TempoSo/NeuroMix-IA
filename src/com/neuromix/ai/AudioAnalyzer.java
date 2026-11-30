@@ -32,6 +32,10 @@ final class AudioAnalyzer {
         float[] onset;
         // Tonalidad detectada (ej: "C maj", "A min").
         String key;
+        // Punto de inicio inteligente (intro detectado).
+        double introSec;
+        // Punto de final inteligente (outro detectado).
+        double outroSec;
 
         double linearEnergy() {
             return Math.pow(10.0, energyDb / 20.0);
@@ -178,6 +182,10 @@ final class AudioAnalyzer {
             // --- Key detection (tonalidad) ---
             String key = detectKey(envelope, n, sampleRate);
 
+            // --- Puntos de inicio/final inteligentes ---
+            double introSec = detectIntro(envelope, n, sampleRate);
+            double outroSec = detectOutro(envelope, n, sampleRate);
+
             // --- Beat grid: detectar picos en onset y calcular tiempos de beat ---
             double[] beats = detectBeats(onset, n, sampleRate, bpm);
             double secondsPerPoint = (double) WINDOW / sampleRate;
@@ -193,6 +201,8 @@ final class AudioAnalyzer {
             r.beats = beats;
             r.onset = Arrays.copyOf(onset, n);
             r.key = key;
+            r.introSec = introSec;
+            r.outroSec = outroSec;
             // Fase del beat: posición del primer beat dentro del compás.
             r.beatPhase = beats.length > 0 ? (beats[0] % (60.0 / bpm)) / (60.0 / bpm) : 0;
             return r;
@@ -317,6 +327,44 @@ final class AudioAnalyzer {
         double denom = Math.sqrt((n * sumX2 - sumX * sumX) * (n * sumY2 - sumY * sumY));
         if (denom < 1e-9) return 0;
         return (n * sumXY - sumX * sumY) / denom;
+    }
+
+    /**
+     * Detecta el punto de inicio inteligente (intro).
+     * Busca el primer frame con energía significativa (> 10% de la media).
+     */
+    private static double detectIntro(float[] envelope, int n, int sampleRate) {
+        if (n < 4) return 0;
+        double secondsPerFrame = (double) WINDOW / sampleRate;
+        double total = 0;
+        for (int i = 0; i < n; i++) total += envelope[i];
+        double avg = total / n;
+        double threshold = avg * 0.1; // 10% de la media
+        for (int i = 0; i < n; i++) {
+            if (envelope[i] > threshold) {
+                return i * secondsPerFrame;
+            }
+        }
+        return 0;
+    }
+
+    /**
+     * Detecta el punto de final inteligente (outro).
+     * Busca el último frame con energía significativa (> 10% de la media).
+     */
+    private static double detectOutro(float[] envelope, int n, int sampleRate) {
+        if (n < 4) return 0;
+        double secondsPerFrame = (double) WINDOW / sampleRate;
+        double total = 0;
+        for (int i = 0; i < n; i++) total += envelope[i];
+        double avg = total / n;
+        double threshold = avg * 0.1; // 10% de la media
+        for (int i = n - 1; i >= 0; i--) {
+            if (envelope[i] > threshold) {
+                return i * secondsPerFrame;
+            }
+        }
+        return n * secondsPerFrame;
     }
 
     private static double estimateBpm(float[] onset, int n, int sampleRate) {
