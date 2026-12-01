@@ -33,3 +33,5 @@ Biblioteca con chips y menu de overflow,ux,should,yes,yes,filtros en chips; Anal
 Mini-reproductor fijo en Biblioteca y Automix,ux,should,yes,yes,DECKS abre la vista completa sin apilar consolas
 Onda por energia y caratula generada,decks,could,yes,yes,barras coloreadas por transitorio; plato con arte propio segun nombre
 Logo tipografia textos y recursos visuales,brand,skip,yes,skip,se reemplazan por propios
+
+Key lock con tempo independiente del tono,transport,must,yes,yes,setSpeed() + setPitch(1.0) en PlaybackParams; boton KEY por deck

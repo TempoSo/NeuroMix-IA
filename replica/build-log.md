@@ -20,6 +20,9 @@
 | BPM guardado (30/11) | 2026-11-30 | done | Al analizar pistas, el BPM se guarda en `SharedPreferences` con clave `saved_bpm`. No se reinicia al limpiar cola ni al cerrar la app. Verificado en compilaciÃ³n + dispositivo real. |
 | BUG-05 crash de modos (30/11) | 2026-11-30 | fixed | `detach(deckA/deckB)` antes de re-add en `showMode()`. 6 secuencias verificadas vivas, 0 excepciones. |
 | BUG-06 Automix parado al fin de pista (30/11) | 2026-11-30 | fixed | `beginTransition()` sin exigir `decksReady()` (la transiciÃ³n no se perdÃ­a si el anÃ¡lisis tardaba); `AutomixController.onTrackEnded()` recarga y arranca la siguiente pista (o detiene si no hay cola); `DeckView` con `prepared/pendingPlay/pendingSeek` para no perder `play()`/`seek()` durante `prepareAsync()`. 9 checks F06 en JVM. Pendiente de verificaciÃ³n en dispositivo. |
+| Comparativa djay 5.6.8 (01/12) | 2026-12-01 | done | Análisis del APK (solo símbolos y arquitectura, sin copiar nada): motor `libdjayApp` (82,8 MB) con secuenciador y reloj de beats, élastique de zplane, FX de Sugar Bytes Turnado, modelos TFLite de BPM/cortes y separador de stems. Documento `replica/COMPARATIVA_DJAY.md` con tablas función por función y ajuste por ajuste, más roadmap P0/P1/P2. |
+| Key lock real (01/12) | 2026-12-01 | done | `applyTempo()` pasa de vari-speed a time-stretch: `setSpeed(mul)` + `setPitch(1.0)`. Botón `KEY ON/OFF` por deck y ajuste `snd_keylock`. Pendiente de escuchar en dispositivo. |
+| BUG-07 crash de ajustes (01/12) | 2026-12-01 | fixed | `snd_eq`, `snd_filter` y `snd_output_margin` se guardaban con `putInt` y se leían con `getString`. Ahora todo va por índice (`getInt`), con `setEqTypeIndex` y `setOutputMarginIndex`. |
 
 ## Notas
 

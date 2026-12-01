@@ -152,3 +152,33 @@ final, en ‚ÄúA comprobar‚Äù.
 
 - Reproducidos: 2 (S1, S2), corregidos: 2, abiertos S1: 0, abiertos S2: 0.
 - Pruebas JVM: 31/31. Checks est√°ticos: 31/31. Paridad de features: 100/100.
+
+## BUG-07 - Crash al tocar "Tipo de ecualizador", "Resonancia del filtro" y "Margen de salida"
+
+- **Severidad:** S1 (crash inmediato al tocar tres ajustes de Sonido).
+- **Causa:** los tres valores se guardaban con `putInt` (Ìndice de la lista) pero
+  `applyAudioSettings()` los leÌa con `getString`, lo que lanza
+  `ClassCastException: java.lang.Integer cannot be cast to java.lang.String`.
+  Como el botÛn llama a `applyAudioSettings(true)` justo despuÈs de guardar, el
+  crash era inmediato, no solo al reabrir la app.
+- **Claves afectadas:** `snd_eq`, `snd_filter`, `snd_output_margin`.
+- **DetecciÛn:** auditorÌa cruzada de escrituras `put*` contra lecturas `get*`.
+- **Fix:** se dejÛ de pasar texto entre capas. Ahora se guarda y se lee siempre el
+  Ìndice (`getInt`) y `DeckView` recibe `setEqTypeIndex(int)` y
+  `setOutputMarginIndex(int)`. La resonancia ya era `int`.
+- **Archivos:** `src/com/neuromix/ai/MainActivity.java`, `src/com/neuromix/ai/DeckView.java`.
+- **Estado:** corregido, compila, suite 31/31 + 31/31 + Parity 100/100.
+  **Pendiente de confirmaciÛn en dispositivo real.**
+
+## BUG-08 - Faltaba key lock: el tempo cambiaba el tono
+
+- **Severidad:** S2 (en una sesiÛn larga se nota muchÌsimo; es la diferencia m·s
+  audible contra djay).
+- **Causa:** `applyTempo()` hacÌa `setSpeed(mul)` y `setPitch(mul)`, que es
+  vari-speed puro (como un plato de vinilo), no time-stretch.
+- **Fix:** `pp.setPitch(keyLock ? 1.0f : (float) tempoMul)`. Con `setSpeed` distinto
+  de `setPitch` Android hace time-stretch y mantiene el tono. Se aÒadiÛ botÛn
+  `KEY ON` / `KEY OFF` por deck y el ajuste persistente `snd_keylock` (ON por defecto).
+- **Estado:** corregido y en suite. **Pendiente de escuchar en dispositivo real**
+  (la calidad del time-stretch del framework no es la de Èlastique, pero el tono ya
+  no se mueve).

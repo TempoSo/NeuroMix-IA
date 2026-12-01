@@ -329,3 +329,84 @@ Los nombres en **negrita** son la clave de `SharedPreferences` en NeuroMix.
 | Invertir crossfader | invierte A/B | **`midi_invert`**: cableado (sí invierte) |
 | Bluetooth MIDI | emparejamiento desde la app | no; depende del sistema |
 
+---
+
+## 5. Roadmap: qué haría falta para igualar y para superar
+
+### P0 — se puede hacer ya, impacto alto
+
+| # | Qué | Por qué | Esfuerzo |
+|---|---|---|---|
+| 1 | ~~Key lock~~ | **hecho**: `PlaybackParams.setSpeed()` + `setPitch(1.0)` da tono constante sin motor propio. Botón KEY por deck + ajuste persistente | — |
+| 2 | Loops reales | `seekTo` + ticker de fin ya existe para Automix; falta UI de loop in/out, cuantización a beat y los saved loops | medio |
+| 3 | Hot cues múltiples (4 por deck) | hoy hay 1 cue + 4 pads de posición sin persistir; unirlos en un solo modelo persistente | medio |
+| 4 | Audio focus + wake lock | sin esto, una llamada o el bloqueo de pantalla matan la sesión. Es el fallo más "de app real" que queda | bajo |
+| 5 | VU meters | `Visualizer` por `audioSessionId` ya está disponible, porque los FX ya usan la sesión | bajo |
+| 6 | Buscador de biblioteca | `EditText` que filtra `Library.songs`; hoy no hay ni uno | bajo |
+| 7 | Ajustes triviales que sí se pueden cumplir | *Iniciar reproducción*, *Restablecer EQ/tempo*, *Mantener sync tras pausa*, *Tipo de sync* | bajo |
+| 8 | Crossfader de 5 curvas | dos curvas más en `applyGain` | bajo |
+| 9 | Formato de grabación | WAV ya funciona; añadir MP3/OGG es cambiar el encoder de `RecService` | medio |
+
+### P1 — paridad seria
+
+| # | Qué | Nota |
+|---|---|---|
+| 10 | Beat jump y quantize | reutiliza `beats[]` del analizador |
+| 11 | Beatgrid editable | mover la rejilla a mano y guardar el offset por pista |
+| 12 | Ordenar y filtrar por BPM / tonalidad | los datos **ya existen** en `AudioAnalyzer`; solo falta la UI |
+| 13 | Match armónico (rueda de quintas) | tabla de 24 tonalidades y distancia; fácil con la key ya detectada |
+| 14 | Detección de cambio de tempo | comparar BPM por tramos dentro del análisis |
+| 15 | Cadena de FX propia | `AudioEffect` en serie no da; haría falta procesar PCM. Es el paso previo al motor propio |
+| 16 | Grabación sin `MediaProjection` | capturar el mix dentro de la app en vez de la pantalla |
+
+### P2 — motor nuevo (el salto de verdad)
+
+| # | Qué | Qué desbloquea |
+|---|---|---|
+| 17 | Motor propio: `MediaExtractor` + `MediaCodec` → `AudioTrack` | posición en samples, loops sin hueco, cue preciso, VU real, mono real, limitador real, cadena de FX |
+| 18 | Time-stretch propio (WSOLA o SoundTouch, GPL) | key lock de calidad, no solo "pitch fijo" |
+| 19 | Reloj de beats global | sync y cuantización sample-accurate, como `ASCAudioSequencerClock` |
+| 20 | MIDI learn | hoy el mapa es fijo |
+| 21 | Temas claro/oscuro y multi-idioma | `Palette` ya está centralizada, es barato |
+
+### Lo que nunca habrá (y está bien)
+
+Neural Mix, élastique Pro, Sugar Bytes Turnado, DeepBeatTracker y el detector de cortes
+son tecnología licenciada o patentada. No se copian. Se sustituyen por lo de arriba y se
+dice abiertamente en la app y en `pending-features.md`.
+
+---
+
+## 6. Dónde NeuroMix puede superar a djay
+
+No compite en motor: pierde. Compite en todo lo demás.
+
+| Ventaja | Detalle |
+|---|---|
+| Sin cuenta ni nube | todo local; la biblioteca no sale del teléfono |
+| Sin paywall en lo básico | djay limita grabación, Neural Mix y FX tras suscripción; aquí no hay nada que desbloquear |
+| Automix configurable desde el panel | djay esconde casi todo en Ajustes; aquí transición, duración y tempo están a un toque |
+| Diagnóstico a la vista | exportar logs desde Ajustes; ninguna app de DJ de consumo lo hace |
+| Peso y arranque | 0,18 MB contra 207 MB |
+| Honestidad de estado | `pending-features.md` dice qué es real y qué no; djay no distingue "Neural Mix" de "EQ de 3 bandas" |
+
+El ángulo comercial no es "mejor que djay", es **"lo que necesitas para pinchar en casa,
+sin cuenta, sin suscripción y sin 200 MB"**.
+
+---
+
+## 7. Resumen de lo verificado en este análisis
+
+- djay 5.6.8 = **Qt 6 + QML compilado** sobre un motor C++ propio (`libdjayApp`, 82,8 MB)
+  que no usa `MediaPlayer`: decodifica con MediaCodec y renderiza con oboe.
+- Su sync, loops y cueing cuelgan de un **reloj de beats global**, no de players sueltos.
+  Eso explica por qué su sync es exacto y el nuestro no puede serlo.
+- Time-stretch = **élastique de zplane**; FX = **Sugar Bytes Turnado**;
+  stems = **modelo neuronal cifrado**; BPM y cortes = **modelos TFLite**.
+- NeuroMix replica la **superficie** (pantallas, ajustes, Automix, biblioteca) con
+  `MediaPlayer` + DSP propio, y desde hoy con **key lock real**.
+- Los huecos grandes y honestos: loops, hot cues múltiples, VU, audio focus, búsqueda
+  y motor propio. Están en el roadmap de arriba, no escondidos.
+
+
+

@@ -1,115 +1,115 @@
 # Features pendientes (sin implementar aún)
 
-Estos settings/botones **guardan su valor** en `SharedPreferences` (no crashean)
-pero aún no tienen función real porque la feature subyacente no existe.
-Se conectarán cuando se implemente la feature correspondiente.
+Estado honesto: qué ajuste tiene función real y qué ajuste solo guarda su valor.
+Los que solo guardan **no crashean**, pero tampoco hacen nada.
 
-## General — Carga de canciones
+Referencia completa de qué hace cada uno en djay: `replica/COMPARATIVA_DJAY.md`.
+
+---
+
+## Cableado de verdad (funciona)
+
+| Clave | Ajuste |
+|---|---|
+| `tempo_range` | Rango de tempo |
+| `gen_invert_slider` | Invertir slider |
+| `gen_play_delay` | Retraso de reproducción |
+| `gen_pause_delay` | Retraso de pausa |
+| `snd_line_curve` | Linefader curva |
+| `snd_eq` | Tipo de ecualizador (parcial: no hay kill real) |
+| `snd_filter` | Resonancia del filtro |
+| `snd_fx_route` | Ruta FX (guardado; los FX de Android no son pre/post) |
+| `snd_autogain` | Gain Automático |
+| `snd_limiter` | Limitador (es un clamp a 0.9, no un limitador real) |
+| `snd_output_margin` | Margen de salida (solo los negativos tienen efecto) |
+| `snd_keylock` | **Key lock: tempo cambia, tono no** (nuevo) |
+| `am_transition` | Transición de Automix (10 estilos reales) |
+| `am_duration_mode` | Duración de la transición |
+| `am_tempo` | Ajustar tempo |
+| `am_shuffle` | Orden aleatorio |
+| `am_repeat` | Repetir |
+| `am_max_time` | Tiempo máximo de reproducción |
+| `lib_queue_remove` | Eliminar de la cola al reproducir |
+| `midi_invert` | Invertir Crossfader |
+
+---
+
+## Guardado, sin efecto (falta la feature)
+
+### General → Carga de canciones
 - `gen_start_play` — Iniciar reproducción al cargar
 - `gen_reset_eq` — Restablecer EQ, FX, tempo al cargar
-- `gen_reset_neural` — Restablecer controles de Neural Mix
+- `gen_reset_neural` — Restablecer controles de Neural Mix (no hay stems)
 - `gen_protect_disk` — Proteger disco activo
 - `gen_cue` — Ir a Cue Point al cargar
-- `gen_loop` — Activar loop al cargar
+- `gen_loop` — Activar loop al cargar (no hay loops)
 
-## General — Modo del Sync
+### General → Modo del sync
 - `gen_sync_type` — Tipo de sincronización (Golpes+BPM / Solo BPM)
-- `gen_sync_interval` — Intervalo de sincronización (1/4 tiempos)
-- `gen_keep_sync` — Mantener sync tras pausa/scratch/salto de cue
+- `gen_sync_interval` — Intervalo de sincronización (1 beat / 1 compás)
+- `gen_keep_sync` — Mantener sync tras pausa, scratch o salto de cue
 - `gen_sync_on_load` — Mantener sync al cargar la canción
 - `gen_reset_tempo` — Restablecer tempo al desactivar sync
 
-## General — Control de tempo
-- `gen_tempo_range` — Rango de tempo (4/6/8/10/16/25/50/75%) — parcialmente cableado (tempoRangeIndex)
-- `gen_invert_slider` — ✅ CABLEADO (Invertir slider)
-
-## General — Reproducir/Pausa
-- `gen_play_delay` — ✅ CABLEADO (Retraso de reproducción)
-- `gen_pause_delay` — ✅ CABLEADO (Retraso de pausa)
-
-## General — Crossfader FX
+### General → Crossfader FX
 - `gen_xfade_autoplay` — Reproducción automática al mover el crossfader
-- `gen_xfade_sync` — Modo de sincronización (Desactivado/Sync/Sync+Mezcla)
+- `gen_xfade_sync` — Modo de sincronización del Crossfader FX
+- Crossfader FX (Echo, Filter, Tremolo, Sweep, Riser, Neural Mix) — **no existe**
 
-## Sonido — Mixer
-- `snd_xfade_curve` — ✅ CABLEADO (Crossfader curva)
-- `snd_line_curve` — ✅ CABLEADO (Linefader curva)
-- `snd_eq` — ✅ CABLEADO (Tipo de ecualizador)
-- `snd_filter` — ✅ CABLEADO (Resonancia del filtro)
-- `snd_fx_route` — ✅ CABLEADO (Ruta FX)
+### Sonido
+- `snd_xfade_curve` — el botón cicla 5 curvas, el motor solo tiene 3
+- `snd_unlink_gain` — Desvincular ganancia (solo afecta al flag de UI)
+- `snd_mono` — Salida mono: **imposible con `MediaPlayer`** (no permite downmix ni rutear L/R)
 
-## Sonido — Volumen
-- `snd_autogain` — ✅ CABLEADO (Gain Automático)
-- `snd_unlink_gain` — ✅ CABLEADO (Desvincular ganancia)
+### Automix
+- `am_duration_bars` — Duración en compases: solo cambia desde el panel Automix
+- `am_transition` índices 10–13 — colapsan a ALEATORIO (el motor tiene 10 estilos, el desplegable ofrece 14)
 
-## Sonido — Salida de Audio
-- `snd_mono` — ✅ CABLEADO (Salida mono)
-- `snd_limiter` — ✅ CABLEADO (Limitador de Audio)
-- `snd_output_margin` — ✅ CABLEADO (Margen de salida)
-
-## Automix — Mix
-- `am_transition` — ✅ CABLEADO (Transición)
-- `am_duration_mode` — ✅ CABLEADO (Duración)
-- `am_duration_bars` — Duración (barras) — guardado pero no aplicado al controller
-- `am_tempo` — ✅ CABLEADO (Ajustar tempo)
-
-## Automix — Área de reproducción
-- `am_max_time` — ✅ CABLEADO (Tiempo máximo)
-- Punto de inicio / Punto final — automáticos, sin setting UI
-- Usar punto de inicio y punto final si están disponibles — sin setting UI
-
-## Automix — Reproducción
-- `am_shuffle` — ✅ CABLEADO (Usar orden aleatorio)
-- `am_repeat` — ✅ CABLEADO (Repetir)
-
-## Biblioteca — Análisis BPM
-- `lib_bpm_range` — Rango de análisis BPM
+### Biblioteca
+- `lib_bpm_range` — Rango de BPM
 - `lib_tempo_change` — Detección de cambio de tempo
+- `lib_key_match` — Match de tonalidad (Exact / Fuzzy)
+- `lib_key_format` — Formato de tonalidad
+- `lib_sort` — Ordenar por
+- `lib_key_colors` — Mostrar teclas en colores
 
-## Biblioteca — Tonalidad
-- `lib_key_match` — Match de tonalidad (Difuso/Exacto)
-- `lib_key_format` — Formato de clave (C maj, etc.)
-- `lib_key_sort` — Ordenar por (Similitud, etc.)
-- `lib_key_colors` — Mostrar teclas en diferentes colores
+### Avanzado
+- `adv_cue_autoplay` — Auto-play al activar el cue point
+- `adv_loop_save` — Guardar bucle activo al establecer cue (no hay loops)
+- `adv_loop_start` — Fijar el Start CUE al comienzo del bucle (no hay loops)
+- `adv_loop_exit` — Desactivar el bucle al saltar fuera (no hay loops)
+- `adv_loop_quantize` — Siempre cuantiza los bucles al beat (no hay loops)
+- `adv_rec_format` — Formato de grabación: **siempre WAV** 44,1 kHz / 16 bit / estéreo
+- `adv_precue_auto` — Pre-Cueing automático: no hay bus de cue (Android no da 2 salidas)
 
-## Biblioteca — Queue
-- `lib_queue_remove_played` — Eliminar canciones de la Queue cuando se reproduzcan
+### MIDI
+- `midi_cut` — Modo Cut del Crossfader: el mapa es fijo y no lo consulta
+- Bluetooth MIDI — no hay emparejamiento desde la app; depende del sistema
 
-## Avanzado — Cue Points y Bucles
-- `adv_autoplay_cue` — Auto-play al activar el cue point
-- `adv_save_loop` — Guardar bucle activo al establecer cue point
-- `adv_fix_start_cue` — Fijar el Start CUE al comienzo del bucle
-- `adv_disable_loop_on_jump` — Desactivar el bucle al saltar fuera del bucle
-- `adv_loop_quantize` — Siempre cuantiza los bucles al beat
+---
 
-## Avanzado — Grabando
-- `adv_rec_format` — Formato de grabación (AAC/WAV)
+## Features que no existen y no son un ajuste
 
-## Avanzado — Pre-Cueing
-- `adv_precue_auto` — Selección automática de pre-cueing
+Estas son las que de verdad separan a NeuroMix de djay. Todas están en el roadmap
+P0/P1/P2 de `replica/COMPARATIVA_DJAY.md`.
 
-## Dispositivos MIDI
-- `midi_cut_mode` — Modo Cut del Crossfader
-- `midi_invert` — ✅ CABLEADO (Invertir Crossfader)
-- `midi_bt_connect` — Conectar controlador Bluetooth MIDI
+- **Loops** (auto, manual, grid, guardados 1–8, bounce)
+- **Hot cues múltiples** (djay tiene 16 por deck; aquí 1)
+- **Beat jump / slip mode / scratch**
+- **Edición de BPM y beatgrid**
+- **VU meters** por canal y master
+- **Buscador de biblioteca** (no hay ningún `EditText`)
+- **Borrar canción de la biblioteca**
+- **Filtros y orden por BPM / tonalidad** (los datos ya se calculan, falta la UI)
+- **Match armónico** por rueda de quintas
+- **Audio focus, wake lock e interrupciones**
+- **Cadena de FX propia** (hoy son 3 toggles de sistema)
+- **MIDI learn y perfiles**
+- **Tema claro y multi-idioma**
 
-## Infraestructura faltante (features completas por implementar)
-- Cue Points (8-16 por deck, SET, saltar, loops)
-- Loops (saved loops, beat-quantized)
-- Grabación (ya existe RecService, falta cablear formato AAC/WAV)
-- Pre-Cueing real (limitado por Android single output)
-- Neural Mix (separación de stems — requiere modelos propietarios)
-- Bluetooth MIDI (conexión de controladores)
-- Búsqueda en carpeta aislada (MediaStore)
-- Botón eliminar canción de biblioteca
-- Delays de play/pausa con flechas ± y edición manual de compases/segundos
-- Transiciones reales con crossfader FX (autoplay, modo sync)
+---
 
-## Notas
-- Los settings sin infraestructura guardan su valor en `neuromix_settings`
-  (SharedPreferences) para que, cuando se implemente la feature, el valor
-  ya esté disponible.
-- No crashean: los toggles usan `settingsToggle()` que solo persiste el boolean.
-- Los `settingsOption()` sin onClick override solo persisten el índice.
-- Para cablear uno nuevo: añadir onClick override que lea el valor y aplique
-  la función, siguiendo el patrón de los ya cableados.
+## Regla para este archivo
+
+Si un ajuste pasa a tener función real, se mueve a la tabla de arriba y se borra de aquí.
+Si aparece una feature nueva, se documenta aquí antes de decir que está hecha.
