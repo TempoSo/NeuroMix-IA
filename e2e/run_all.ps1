@@ -15,6 +15,7 @@ New-Item -ItemType Directory -Force -Path $out | Out-Null
 
 $sources = @(
     (Join-Path $root "stubs\android\os\Handler.java"),
+    (Join-Path $root "stubs\android\util\Log.java"),
     (Join-Path $repo "src\com\neuromix\ai\AutomixController.java"),
     (Join-Path $root "AutomixLogicTest.java")
 )

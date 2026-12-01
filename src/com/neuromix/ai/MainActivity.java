@@ -13,6 +13,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.util.Log;
 import android.graphics.drawable.GradientDrawable;
 import android.text.TextUtils;
 import android.view.DragEvent;
@@ -174,6 +175,13 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        // Logcat temporal para depurar botones/crashes (filtrar con: adb logcat -s NeuroMix).
+        Thread.setDefaultUncaughtExceptionHandler(new Thread.UncaughtExceptionHandler() {
+            public void uncaughtException(Thread t, Throwable e) {
+                Log.e("NeuroMix", "CRASH en " + t.getName(), e);
+            }
+        });
+        Log.d("NeuroMix", "onCreate");
         palette = Palette.of(this);
         settings = getSharedPreferences("neuromix_settings", MODE_PRIVATE);
         crossCurve = Math.max(0, Math.min(2, settings.getInt("cross_curve", 0)));
@@ -1601,15 +1609,23 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
         return section;
     }
 
+    private int defaultIndex(String key) {
+        if ("am_duration_mode".equals(key)) return 1; // djay: Manual
+        if ("am_tempo".equals(key)) return 3; // djay: Automático
+        if ("snd_output_margin".equals(key)) return 2; // djay: Ninguno
+        if ("snd_filter".equals(key)) return 2; // djay: Alto
+        return 0;
+    }
+
     /** Selector en ciclo con el texto y la preferencia que corresponda. */
     private Button settingsOption(final LinearLayout host, final String label,
                                   final String[] values, final String key) {
-        int index = settings.getInt(key, 0) % values.length;
+        int index = settings.getInt(key, defaultIndex(key)) % values.length;
         if (index < 0) index = 0;
         final Button button = action(label + ": " + values[index],
                 new View.OnClickListener() {
             public void onClick(View v) {
-                int next = (settings.getInt(key, 0) + 1) % values.length;
+                int next = (settings.getInt(key, defaultIndex(key)) + 1) % values.length;
                 settings.edit().putInt(key, next).apply();
                 ((Button) v).setText(label + ": " + values[next]);
                 action(label + ": " + values[next]);
@@ -1869,7 +1885,7 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
                 new String[]{"Automático", "Manual"}, "am_duration_mode");
         amDurationBtn.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
-                int idx = (settings.getInt("am_duration_mode", 0) + 1) % 2;
+                int idx = (settings.getInt("am_duration_mode", 1) + 1) % 2;
                 String[] vals = {"Automático", "Manual"};
                 settings.edit().putInt("am_duration_mode", idx).apply();
                 ((Button) v).setText("Duración: " + vals[idx]);
@@ -1886,7 +1902,7 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
                 "am_tempo");
         amTempoBtn.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
-                int idx = (settings.getInt("am_tempo", 0) + 1) % 4;
+                int idx = (settings.getInt("am_tempo", 3) + 1) % 4;
                 String[] vals = {"Desactivado", "Sync", "Sync + Mezcla de tempo", "Automático"};
                 settings.edit().putInt("am_tempo", idx).apply();
                 ((Button) v).setText("Ajustar tempo: " + vals[idx]);
@@ -2299,6 +2315,7 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
     }
 
     public void onDeckChanged(DeckView deck) {
+        Log.d("NeuroMix", "onDeckChanged " + deck.id);
         if (crossfader != null) applyCross();
     }
 
@@ -2333,6 +2350,7 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
      * deck; sin Automix solo se actualiza el estado.
      */
     public void onTrackEnded(DeckView deck) {
+        Log.d("NeuroMix", "onTrackEnded deck=" + deck.id + " automix=" + (automix != null && automix.isActive()));
         if (automix != null && automix.isActive()) {
             automix.onTrackEnded(deck.id);
             refreshAutomixButtons();

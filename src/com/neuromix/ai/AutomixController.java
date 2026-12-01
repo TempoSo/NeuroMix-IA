@@ -1,6 +1,7 @@
 package com.neuromix.ai;
 
 import android.os.Handler;
+import android.util.Log;
 
 /**
  * Cerebro del Automix, separado de la UI. Reproduce el comportamiento observado
@@ -51,12 +52,12 @@ final class AutomixController {
     private final Handler handler;
 
     private int beats = 16;
-    private int style = 0;
+    private int style = 9;
     private int tempoMode = 1;
-    private boolean autoDuration = true;
-    private boolean durationInBars = false;
-    private int manualIndex = 2;
-    private int barsIndex = 1;
+    private boolean autoDuration = false;
+    private boolean durationInBars = true;
+    private int manualIndex = 0;
+    private int barsIndex = 0;
     private int startBeforeEnd = 3;
     private boolean autoSync = true;
     private boolean shuffle = false;
@@ -236,6 +237,7 @@ final class AutomixController {
     }
 
     void start() {
+        Log.d("NeuroMix", "automix.start");
         if (!host.ensureDecks()) {
             host.status("Agrega música a la biblioteca o carga dos pistas.");
             return;
@@ -266,6 +268,7 @@ final class AutomixController {
     }
 
     void stop() {
+        Log.d("NeuroMix", "automix.stop");
         if (transitioning) {
             // Detener a mitad de transición no puede dejar dos decks sonando.
             host.pause(incoming);
@@ -306,6 +309,7 @@ final class AutomixController {
 
     /** Transición manual (botón TRANSICIÓN) o disparo automático. */
     void performOnce() {
+        Log.d("NeuroMix", "automix.performOnce");
         if (!host.ensureDecks()) {
             host.status("Carga dos pistas primero.");
             return;
@@ -323,6 +327,7 @@ final class AutomixController {
      * historial y el mismo deck arranca con la siguiente de la cola.
      */
     void onTrackEnded(String id) {
+        Log.d("NeuroMix", "automix.onTrackEnded id=" + id);
         if (!active || transitioning || id == null || !id.equals(current)) return;
         host.markPlayed(id);
         if (!host.prepareIncoming(id)) {
@@ -430,6 +435,7 @@ final class AutomixController {
     }
 
     private void beginTransition() {
+        Log.d("NeuroMix", "automix.beginTransition");
         if (transitioning) return;
         // No exigimos decksReady(): si la pista entrante aún se analiza, la
         // transición se dispara igual (BPM/fase se degradan hasta el análisis).

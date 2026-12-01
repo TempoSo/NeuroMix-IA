@@ -12,6 +12,7 @@ import android.media.audiofx.PresetReverb;
 import android.media.PlaybackParams;
 import android.net.Uri;
 import android.os.Handler;
+import android.util.Log;
 import android.provider.OpenableColumns;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
@@ -291,6 +292,7 @@ final class DeckView extends LinearLayout {
     }
 
     void load(Uri u) {
+        Log.d("NeuroMix", "deck.load id=" + id);
         release();
         uri = u;
         track = null;
@@ -333,6 +335,7 @@ final class DeckView extends LinearLayout {
             });
             player.setOnCompletionListener(new MediaPlayer.OnCompletionListener() {
                 public void onCompletion(MediaPlayer mp) {
+                    Log.d("NeuroMix", "deck.onCompletion id=" + id);
                     showPlaying(false);
                     wave.setProgress(0f);
                     host.onTrackEnded(DeckView.this);
@@ -515,6 +518,7 @@ final class DeckView extends LinearLayout {
     }
 
     void play() {
+        Log.d("NeuroMix", "deck.play id=" + id + " prepared=" + prepared);
         if (player == null) return;
         if (!prepared) {
             // prepareAsync en curso: arrancará en onPrepared (deck mudo si no).
@@ -532,6 +536,7 @@ final class DeckView extends LinearLayout {
     }
 
     void pause() {
+        Log.d("NeuroMix", "deck.pause id=" + id);
         pendingPlay = false;
         if (player == null) return;
         try {

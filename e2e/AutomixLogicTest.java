@@ -307,7 +307,7 @@ public final class AutomixLogicTest {
         c.performOnce();
 
         Runnable step = (Runnable) getField(c, "transitionStep");
-        setField(c, "transitionStart", System.currentTimeMillis() - 4000L);
+        setField(c, "transitionStart", System.currentTimeMillis() - 2000L);
         step.run();
         int dipped = h.tempo.get("A") == null ? 100 : h.tempo.get("A");
         check("F02 BACKSPIN baja el tempo saliente", dipped <= 85, "tempo A=" + dipped);
