@@ -89,6 +89,8 @@ final class DeckView extends LinearLayout {
     private boolean pendingPlay;
     /** seek() pedido antes de preparar: se aplica en onPrepared. */
     private double pendingSeek = -1;
+    private long playDelayMs = 0; // djay default: 0.0 s
+    private long pauseDelayMs = 600; // djay default: 0.6 s
 
     private boolean fxBass;
     private boolean fxEq;
@@ -378,14 +380,23 @@ final class DeckView extends LinearLayout {
         }
     }
 
+    void setPlayDelay(long ms) { playDelayMs = Math.max(0, ms); }
+    void setPauseDelay(long ms) { pauseDelayMs = Math.max(0, ms); }
+
     private void togglePlay() {
         if (player == null) {
             host.toast("Carga una pista primero");
             return;
         }
-        // Usa play()/pause() para respetar pendingPlay durante prepareAsync.
-        if (isPlaying() || pendingPlay) pause();
-        else play();
+        if (isPlaying() || pendingPlay) {
+            Runnable r = new Runnable() { public void run() { pause(); } };
+            if (pauseDelayMs > 0) host.handler().postDelayed(r, pauseDelayMs);
+            else r.run();
+        } else {
+            Runnable r = new Runnable() { public void run() { play(); } };
+            if (playDelayMs > 0) host.handler().postDelayed(r, playDelayMs);
+            else r.run();
+        }
     }
 
     void seek(double seconds) {
