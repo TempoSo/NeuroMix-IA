@@ -4452,34 +4452,17 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
 
         deckB.setMonoOutput(monoOn);
 
-        // Margen de salida: leer de settings y aplicar.
+        // Margen de salida, EQ y resonancia se guardan como indice (int), no como texto.
+        int marginIdx = settings.getInt("snd_output_margin", 2);
+        deckA.setOutputMarginIndex(marginIdx);
+        deckB.setOutputMarginIndex(marginIdx);
 
-        String margin = settings.getString("snd_output_margin", "Ninguno");
+        int eqIdx = settings.getInt("snd_eq", 0);
+        deckA.setEqTypeIndex(eqIdx);
+        deckB.setEqTypeIndex(eqIdx);
 
-        deckA.setOutputMargin(margin);
-
-        deckB.setOutputMargin(margin);
-
-        // Tipo de ecualizador: leer de settings y aplicar.
-
-        String eqType = settings.getString("snd_eq", "Clásico");
-
-        deckA.setEqType(eqType);
-
-        deckB.setEqType(eqType);
-
-        // Resonancia del filtro: leer de settings y aplicar.
-
-        String filterRes = settings.getString("snd_filter", "Alto");
-
-        int resonance = 2; // Alto
-
-        if (filterRes.equals("Bajo")) resonance = 0;
-
-        else if (filterRes.equals("Medio")) resonance = 1;
-
+        int resonance = settings.getInt("snd_filter", 2);
         deckA.setFilterResonance(resonance);
-
         deckB.setFilterResonance(resonance);
 
         if (preCueBtn != null) {

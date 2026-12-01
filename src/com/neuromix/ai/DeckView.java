@@ -80,7 +80,7 @@ final class DeckView extends LinearLayout {
     boolean limiterEnabled = true;
     boolean monoOutput = false;
     float outputMargin = 1.0f; // 1.0 = sin margen, 0.5 = -6 dB, etc.
-    String eqType = "Clásico";
+    boolean eqTypeIsolator = false;
     int filterResonance = 2; // 0=Bajo, 1=Medio, 2=Alto
     private boolean compact;
     /** Estado del MediaPlayer: true tras onPrepared (prepareAsync terminó). */
@@ -594,26 +594,28 @@ final class DeckView extends LinearLayout {
         applyGain(host.crossPos());
     }
 
-    void setOutputMargin(String margin) {
-        // Convertir "6 dB", "3 dB", "Ninguno", "-6 dB", etc. a factor lineal.
-        float factor = 1.0f;
-        if (margin.contains("-6")) factor = 0.5f;
-        else if (margin.contains("-9")) factor = 0.35f;
-        else if (margin.contains("-12")) factor = 0.25f;
-        else if (margin.contains("-24")) factor = 0.06f;
-        else if (margin.contains("6 dB")) factor = 2.0f;
-        else if (margin.contains("3 dB")) factor = 1.4f;
-        // "Ninguno" = 1.0f
+    void setOutputMarginIndex(int idx) {
+        // djay: margen de salida. 0=+6 dB, 1=+3 dB, 2=Ninguno, 3=-6, 4=-9, 5=-12, 6=-24
+        float factor;
+        switch (idx) {
+            case 0: factor = 2.0f; break;
+            case 1: factor = 1.4f; break;
+            case 3: factor = 0.5f; break;
+            case 4: factor = 0.35f; break;
+            case 5: factor = 0.25f; break;
+            case 6: factor = 0.06f; break;
+            default: factor = 1.0f; break;
+        }
         outputMargin = factor;
         applyGain(host.crossPos());
     }
 
-    void setEqType(String type) {
-        eqType = type;
+    void setEqTypeIndex(int idx) {
+        // 0 = Clasico, 1 = Isolator
+        eqTypeIsolator = (idx == 1);
         applyFx();
     }
-
-    void setFilterResonance(int resonance) {
+void setFilterResonance(int resonance) {
         filterResonance = resonance;
     }
 
@@ -667,7 +669,7 @@ final class DeckView extends LinearLayout {
             if (fxEq) {
                 if (equalizer == null) equalizer = new Equalizer(0, session);
                 short preset = 0;
-                if ("Clásico".equals(eqType) && equalizer.getNumberOfPresets() > 3) {
+                if (!eqTypeIsolator && equalizer.getNumberOfPresets() > 3) {
                     preset = 3;
                 }
                 if (equalizer.getNumberOfPresets() > preset) equalizer.usePreset(preset);
