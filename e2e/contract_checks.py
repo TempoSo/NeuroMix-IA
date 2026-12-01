@@ -141,10 +141,19 @@ def main():
 
     # 6. Artefactos
     for apk, minimum in [("neuromix-ia.apk", 100_000),
-                         ("neuromix-ia-motores.apk", 100_000_000)]:
+                         ("neuromix-ia-motores.apk", 100_000)]:
         p = ROOT / apk
         check("artefacto " + apk, p.exists() and p.stat().st_size >= minimum,
               str(p.stat().st_size if p.exists() else "falta"))
+
+    # clean-room: motors/ ya no existe, ningun APK debe llevar librerias nativas
+    for apk in ("neuromix-ia.apk", "neuromix-ia-motores.apk"):
+        p = ROOT / apk
+        if not p.exists():
+            continue
+        with zipfile.ZipFile(p) as z:
+            native = [n for n in z.namelist() if n.endswith(".so")]
+        check("clean-room: " + apk + " sin .so", not native, str(native[:3]))
     zip_path = ROOT / "neuromix-fuentes.zip"
     if zip_path.exists():
         with zipfile.ZipFile(zip_path) as z:

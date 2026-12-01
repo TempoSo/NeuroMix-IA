@@ -346,6 +346,8 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
 
     private boolean recording;
 
+    private AudioSession audioSession;
+
     private boolean mixdownActive;
 
     private final StringBuilder recLog = new StringBuilder();
@@ -419,6 +421,18 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
         deckB.setPauseDelay(delays[Math.min(pz, delays.length - 1)]);
 
         automix = new AutomixController(this, handler);
+
+        audioSession = new AudioSession(this, new AudioSession.Listener() {
+
+            public void onTransportPlay() { resumeFromSystem(); }
+
+            public void onTransportPause() { pauseEverything(); }
+
+            public void onAudioLost() { pauseEverything(); }
+
+        });
+
+        AudioRelay.session = audioSession;
 
         midi = new MidiControl(this, handler, this);
 
@@ -4757,6 +4771,48 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
 
 
 
+    /** Pausa los decks y el Automix cuando lo pide el sistema (foco, auriculares, notificación). */
+    private void pauseEverything() {
+
+        if (automix != null && automix.isActive()) automix.stop();
+
+        if (deckA != null && deckA.isPlaying()) deckA.pause();
+
+        if (deckB != null && deckB.isPlaying()) deckB.pause();
+
+        status("Pausado por el sistema");
+
+    }
+
+
+    /** Reanuda desde la notificación o los botones del mando. */
+    private void resumeFromSystem() {
+
+        DeckView d = currentDeck();
+
+        if (d != null && d.durationSec() > 0 && !d.isPlaying()) {
+
+            d.play();
+
+            status("Reanudado desde el sistema");
+
+            return;
+
+        }
+
+        if (deckA != null && deckA.durationSec() > 0 && !deckA.isPlaying()) {
+
+            deckA.play();
+
+        } else if (deckB != null && deckB.durationSec() > 0 && !deckB.isPlaying()) {
+
+            deckB.play();
+
+        }
+
+    }
+
+
     private final Runnable ticker = new Runnable() {
 
         public void run() {
@@ -4770,6 +4826,16 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
             refreshNowPlaying();
 
             refreshMiniPlayer();
+
+            if (audioSession != null) {
+
+                DeckView now = currentDeck();
+
+                if (now != null) audioSession.setNowPlaying(now.name);
+
+                audioSession.sync(deckA.isPlaying() || deckB.isPlaying());
+
+            }
 
             if (recording) refreshRecUi();
 
@@ -5524,6 +5590,14 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
     @Override
 
     protected void onDestroy() {
+
+        if (audioSession != null) {
+
+            AudioRelay.session = null;
+
+            audioSession.release();
+
+        }
 
         if (library != null) library.save(this);
 

@@ -73,15 +73,17 @@ if ($LASTEXITCODE -ne 0) { Fail "no se pudo anadir classes.dex" }
 if ($WithMotors) {
     $motorsRoot = Join-Path $root "motors"
     if (-not (Test-Path (Join-Path $motorsRoot "qt"))) {
-        Write-Host "ADVERTENCIA: directorio motors/ no encontrado. Compilando sin motores."
+        Write-Host "ADVERTENCIA: directorio motors/ no encontrado (clean-room). Se compila el APK simple." -ForegroundColor Yellow
         $WithMotors = $false
-    } else {
-        $libStage   = Join-Path $stageDir "lib\arm64-v8a"
-        New-Item -ItemType Directory -Force -Path $libStage | Out-Null
-
-        Get-ChildItem (Join-Path $motorsRoot "qt") -Filter *.so     | Copy-Item -Destination $libStage
-        Get-ChildItem (Join-Path $motorsRoot "native") -Filter *.so | Copy-Item -Destination $libStage
     }
+}
+
+if ($WithMotors) {
+    $libStage = Join-Path $stageDir "lib\arm64-v8a"
+    New-Item -ItemType Directory -Force -Path $libStage | Out-Null
+
+    Get-ChildItem (Join-Path $motorsRoot "qt") -Filter *.so     | Copy-Item -Destination $libStage
+    Get-ChildItem (Join-Path $motorsRoot "native") -Filter *.so | Copy-Item -Destination $libStage
 
     Push-Location $stageDir
     & $jarTool u0f $baseApk lib

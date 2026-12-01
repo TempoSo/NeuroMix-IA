@@ -408,5 +408,176 @@ sin cuenta, sin suscripción y sin 200 MB"**.
 - Los huecos grandes y honestos: loops, hot cues múltiples, VU, audio focus, búsqueda
   y motor propio. Están en el roadmap de arriba, no escondidos.
 
+---
 
+## 8. Qué dice el código descompilado (auditoría del APK, 2026-12-01)
 
+Esta sección no sale de capturas de pantalla ni de la ficha de la tienda: sale de **descompilar
+el APK 5.6.8** en un entorno aislado y leer el código. Todo lo que se afirma aquí se puede
+señalar con un archivo y una línea.
+
+### 8.1 Método (y por qué se hizo fuera del repo)
+
+| Paso | Herramienta | Resultado |
+|---|---|---|
+| Desempaquetar recursos, manifest y `lib/` | apktool 3.0.3 | `AndroidManifest.xml` legible, `assets/`, 4 arquitecturas |
+| Java a fuente | jadx 1.5.7 (`-Xmx6g`, solo `classes.dex`) | 3.317 clases, 25 errores de descompilado tolerables |
+| Símbolos del `.so` | radare2 `rabin2 -s` | 33.396 símbolos (8.598 son `OBJC_*`) |
+| Demanglado | `itanium-demangler` (Python) | 32.424 nombres legibles |
+
+El sandbox vive en `%LOCALAPPDATA%\Temp\opencode\djay-sandbox\`; **nada** del APK, del
+descompilado ni de los símbolos se ha copiado al repositorio. La regla clean-room se mantiene:
+aquí solo se usan **nombres y estructura** como evidencia de qué hace el motor, y el código de
+NeuroMix se sigue escribiendo desde cero.
+
+Dos avisos técnicos que costaron tiempo: jadx sobre el APK entero se queda sin heap
+(`OutOfMemoryError` al 99 %), y solo `classes.dex` contiene Java propio (95 referencias a
+`com/algoriddim`; los otros cuatro dex, cero). `rabin2 -D all` falla con
+`ERROR: Unsupported demangler` en esta build, de ahí el demanglador en Python.
+
+### 8.2 El Java de djay: 44 clases, todas de pegamento
+
+Esto es lo más revelador del análisis. La app entera tiene **44 clases Java propias** y
+**9.299 líneas** de Java en NeuroMix para comparar. djay no tiene lógica de DJ en Java:
+
+| Clase | Tamaño | Qué hace de verdad |
+|---|---|---|
+| `djcore/MidiBluetoothManager` | 24 KB | Escanea BLE con el UUID de MIDI (`03B80E5A-…-6CE34EC4C700`), conecta GATT y avisa al nativo |
+| `medialibrary/MediaLibrary` | 22 KB | `ContentResolver` sobre `MediaStore.Audio`, álbumes, artistas, carátulas a caché |
+| `djcore/usb/UsbConnectionManager` | 13 KB | USB host: abre dispositivos, pide permiso, los enumera |
+| `djay/PlaybackNotificationManager` | 11 KB | Notificación de reproducción y acciones |
+| `djcore/usb/midi/MidiHandler` | 10 KB | `android.media.midi`: abre puertos, lee y escribe bytes |
+| `djcore/media/MediaFileDecoder` | 9 KB | `MediaExtractor` + `MediaCodec` a PCM deinterleaved para el motor |
+| `djay/AppActivity` | 8 KB | Extiende `QtActivity` y carga la UI QML |
+| `djcore/AudioDeviceHandler` | 6,8 KB | `AudioDeviceCallback`, rutas, jack, MediaRouter |
+| `djay/PlaybackService` | 6,4 KB | Servicio en primer plano `mediaPlayback` + `MediaSession` |
+| `djcore/AudioFocusHandler` | 2,8 KB | `AudioFocusRequest`, transitorio/duck, pausa al perder foco |
+| `djay/AudioBecomingNoisyReceiver` | 1 KB | Pausa al desenchufar auriculares |
+| `djay/MediaButtonReceiver` | 1,2 KB | Botones de auriculares → `MediaSession` |
+| `ardeepbeattracker/…TFLite` | 1,5 KB | Puente JNI al modelo de cortes |
+
+Conclusión: **el 100 % de la lógica musical (mezcla, sync, FX, análisis, time-stretch,
+grabación) está en C++**. El Java solo expone al motor lo que Android no deja tocar desde
+nativo: audio focus, dispositivos, MIDI, MediaStore y notificación.
+
+Eso tiene una consecuencia práctica para NeuroMix: lo que djay hace en Java **sí es replicable
+tal cual** (son APIs públicas de Android), y es justo la parte que a nosotros nos faltaba.
+
+### 8.3 El motor nativo, por subsistema
+
+`libdjayApp_arm64-v8a.so` = 82,8 MB, **stripped**, 33.396 símbolos. Filtrados los de Qt,
+std, TagLib, oboe y QML, quedan **556 clases/funciones propias** repartidas así:
+
+| Prefijo | Clases | Funciones | Qué es |
+|---|---|---|---|
+| `ASC*` | 27 | 241 | Capa de audio: secuenciador, reloj, buffers, decodificador Android, processor de time-stretch |
+| `AR*` | 70 | 582 | Motor del deck: transporte, sync, loops, cues, beat tracker, unmixer (stems), grabación |
+| `SB*` | 40+ | — | Sugar Bytes **Turnado**: los FX de un solo knob (`SBEffect`, `SBLoop`, `SBTapeStopper`, `SBStutter`, `SBVocodil`, `SBReverbHQ`, `SBPhaser`, `SBDelay`, `SBLfoTurnado`…) |
+| `ARFX*` | **120** | — | Efectos del deck: 3 filtros Butterworth propios, delays (12 variantes), gates, macro-FX de transición |
+| `AlgoriddimFX` | 1 clase | 382 | Framework de FX + `Biquad` (16×) = todo el EQ/filtro por biquad en cascada |
+
+Los números que importan, con nombre y apellido:
+
+- **Reloj**: `ASCAudioSequencerClock` (22), `ASCAudioSequencer` (11), `ASCThreadCommunicatorToAudio` (21). Hay **un reloj de audio** al que se cuelgan los dos decks; por eso el sync de djay es de muestra exacta y el nuestro (dos `MediaPlayer` independientes) no puede serlo.
+- **Time-stretch**: `ASCTimeStretchProcessorElastique` (13) + `ASCTimeStretchProcessor` (4) + `ASCTimeStretchDelegate` (2). Es **élastique de zplane**, licenciado, sin símbolos públicos de la librería (por eso `zplane` da 0 coincidencias: va compilado dentro y enlazado estáticamente).
+- **Remuestreo**: `ASCResamplerProcessor` (12), `ASCSampleRateConverter` (6). Todo el motor corre a la frecuencia del dispositivo.
+- **Decodificado**: `ASCAndroidAudioFileDecoder` (5) con `AMediaExtractor`/`AMediaCodec` desde JNI — el mismo camino que usa `MediaFileDecoder` en Java, pero sin pasar por `MediaPlayer`.
+- **Beat/BPM**: `ARDeepBeatTracker` (106 funciones) + `ARDeepBeatTrackerModelWrapperTFLite` (20) + dos instancias `ARDeepBeatTracker<44100>` y `<22050>`. Modelo en `assets/…/ARDeepBeatTrackerModel1011_9_quantized.tflite.crypt`.
+- **Cortes de canción**: `ARSegmentBoundaryDetector` (18) + `ARSegmentBoundaryDetectorModelWrapperTFLite`.
+- **Stems (Neural Mix)**: `ARUnmixer::AUMUnmixerV1` (18), `AUMCacheManager` (20), `AUMFileReader`, con `ARUnmixer2SuperLight_quantized.crypt` (2,3 MB) como modelo.
+- **Vinilo/DVS**: `ARVinylTrackControllerProcessing` (25), `ADCTimecodeDecoder`, `LTCTimecodeDecoder`, `DVSCalibration*`. djay soporta **DVS real** con tarjeta de sonido externa.
+- **Grabación**: `ASC*Recorder`, `ARAudioSampleRecorder`, `AudioRecorderController`, más `AndroidAudioTranscoder` (AAC).
+- **MIDI/HID**: 2.444 clases ObjC en el binario, de las cuales ~700 son controladoras concretas: `AlphaThetaDDJFLX2Processor/Sender`, `PioneerXDJRX3SongInfoAndHotCueHIDSender`, `RaneDisplayStartCueSysexMessage`, `AllenHeathXone96Processor`… **controladora por controladora, con pantalla y LEDs**.
+- **Streaming**: `beatport::*` (cliente propio), `CMCEchonestMetadataManager` (metadatos de Beatport/Echonest).
+- **Salida**: oboe 702 símbolos → AAudio en API 26+ y OpenSL ES de reserva.
+
+### 8.4 La UI también está en el `.so`
+
+`QmlCacheGeneratedCode::_qt_qml_djay_*` da **444 unidades QML compiladas a código C++** dentro
+del binario (no hay `.qml` en el APK: están AOT). Reparto real:
+
+| Carpeta | Unidades | Contenido |
+|---|---|---|
+| `Mobile_*` | 114 | Barras de decks, crossfader, mixer, tools |
+| `Desktop_*` | 107 | Variante Mac/Windows del mismo motor de UI |
+| `UIElements_*` | 103 | Controles reutilizables (knobs, faders, botones, waveforms) |
+| `Popups_*` | 57 | `EffectsPopup`, `EQOptionsPopup`, `BPMOptionsPopup`, `EditCuePointPopup`, `DeckLayoutPopup`… |
+| `Settings_*` | 15 | `SoundSettingsView`, `AutomixOptionsView`, `DVSSettingsView`, `MidiSettingsView`, `LibrarySettingsView`… |
+| `Onboarding_*` | 11 | Tutorial inicial |
+
+Y las variantes de layout están en el **nombre de la unidad**, no en un flag: hay
+`DecksBar_simple_phone`, `DecksBar_pro_phone`, `DecksBar_pro_phone_portrait`,
+`DecksBarWaveformMiddleSectionTool_pro_phone`, `DJTDecksProMaximized`… En total 19 variantes
+`simple`, 33 `pro`, 18 `fourdeck`, 10 `automix`, 41 `phone` y 17 `portrait`.
+
+Esto explica por qué djay se ve igual en iPad y en Mac y por qué su modo 4-deck cambia el layout
+entero: **son pantallas distintas**, no un mismo layout con parámetros. NeuroMix hace lo mismo
+con una sola `MainActivity` y vistas programáticas, que es más barato pero menos flexible.
+
+### 8.5 Tabla de huecos, verificada contra el binario y contra nuestro código
+
+Leyenda: **real** = hay motor que lo hace; **aproximado** = hay algo que el usuario percibe
+parecido, con otra tecnología; **no existe** = ni está ni se disimula.
+
+| Subsistema | djay (evidencia en el binario) | NeuroMix | Estado real |
+|---|---|---|---|
+| Decodificación | `ASCAndroidAudioFileDecoder` con `AMediaExtractor`/`AMediaCodec`, más TagLib/FLAC/Speex enlazados | `MediaPlayer` del sistema | **aproximado**: depende de los códecs del móvil |
+| Reloj de audio | `ASCAudioSequencerClock`, `ASCAudioSequencer` | ninguno; sync por estimación y `Handler` | **no existe** |
+| Time-stretch | `ASCTimeStretchProcessorElastique` (élastique) | `PlaybackParams.setSpeed` | **aproximado** (calidad del sistema) |
+| Key lock | nativo, dentro del processor | `setSpeed` + `setPitch(1.0)` | **real** desde BUG-08 |
+| EQ / filtro | `AlgoriddimFX::Biquad` ×16, 3 Butterworth propios | `android.media.audiofx.Equalizer` + filtro de graves | **aproximado** |
+| FX de deck | 120 clases `ARFX*` + 40 de Turnado | un knob con `BASS`, `EQ`, `REVERB` | **aproximado, muy por debajo** |
+| Loops | `ARFXLooper`, `ARFXLooperExtended`, `ARBounceLoopOptionsUIModel` | solo claves de ajuste (`gen_loop`, `adv_loop_save`) | **no existe** |
+| Hot cues | `ADCCuePoint`, rangos, 8 por deck con color | un único cue por deck (SET/CUE) | **aproximado** |
+| BPM / beats | `ARDeepBeatTracker` (106) + TFLite cifrado | `AudioAnalyzer` propio (542 líneas), offline | **aproximado** |
+| Cortes de canción | `ARSegmentBoundaryDetector` + TFLite | heurística de energía en `AudioAnalyzer` | **aproximado** |
+| Stems | `ARUnmixer::AUMUnmixerV1` + modelo de 2,3 MB | nada | **no existe** |
+| Waveform | `QTWaveformOverview`, `QtTurntable`, `QtJogwheel` | `WaveformView` + `PlatterView` propios | **real** (más simple) |
+| VU / metering | `QtMetering` (15) | nada | **no existe** |
+| Grabación | motor interno + `AndroidAudioTranscoder` (AAC) | `MediaProjection` (`RecService`) | **aproximado** (graba pantalla) |
+| MIDI USB | `android.media.midi` + 700 controladoras HID | `MidiControl` (notas y CC) | **real, sin mapas por modelo** |
+| MIDI BLE | `MidiBluetoothManager` con UUID MIDI | nada | **no existe** |
+| DVS / vinilo | `ADCTimecodeDecoder`, `DVSCalibration*` | nada | **no existe** |
+| Streaming | `beatport::*`, `CMCEchonestMetadataManager` | nada | **no existe** |
+| Biblioteca | `MediaLibrary` sobre `MediaStore` (álbum, artista, carátula) | `Library` con URIs sueltas de SAF | **aproximado** |
+| Audio focus | `AudioFocusHandler` (duck, transitorio, pausa) | nada | **no existe** ← P0 |
+| WakeLock | permiso en manifest + servicio en primer plano | nada | **no existe** ← P0 |
+| MediaSession / botones | `PlaybackService` + `MediaButtonReceiver` + notificación | notificación solo mientras se graba | **aproximado** |
+| Auriculares fuera | `AudioBecomingNoisyReceiver` | nada | **no existe** ← P0 |
+
+### 8.6 Lo que el descompilado demuestra que sí podemos cerrar barato
+
+De las 24 filas, **cinco no necesitan motor**: audio focus, wake lock, pausa al desenchufar,
+MediaSession con notificación y escaneo de `MediaStore`. Son APIs públicas de Android y suman
+más sensación de "app de verdad" que cualquier efecto nuevo. Están en el roadmap como P0.
+
+### 8.7 Lo que no se puede cerrar sin reescribir el motor
+
+Reloj de audio, loops de muestra exacta, stems y DVS. No es cuestión de tiempo: exigen un
+render propio (no `MediaPlayer`) y, en el caso de stems, un modelo entrenado. La comparativa
+lo dice claro en la §2 y no se va a disimular con un botón que no hace nada.
+
+> Regla que se mantiene: si una opción no tiene motor detrás, o no se pone, o se pone y se
+> documenta en `pending-features.md`. Nada de interruptores decorativos.
+
+### 8.8 Cierre de los huecos baratos (hecho en esta misma sesión)
+
+De la lista de la §8.6 se cerraron cuatro, todas en `AudioSession.java` (nuevo) más su
+enganche en el bucle de refresco de `MainActivity`:
+
+| Antes (djay) | Ahora (NeuroMix) |
+|---|---|
+| `AudioFocusHandler` | `AudioFocusRequest` (API 26+) con rama para API 24-25; pausa al perder el foco y reanudación al recuperarlo |
+| `WakeLock` del servicio | `PowerManager.PARTIAL_WAKE_LOCK` con timeout de 10 minutos, adquirido solo mientras suena algo |
+| `AudioBecomingNoisyReceiver` | el mismo broadcast, registrado en runtime (`RECEIVER_NOT_EXPORTED` desde API 33) |
+| `PlaybackService` + `MediaButtonReceiver` | `MediaSession` + notificación `MediaStyle` con Pausa y Parar, servida por `AudioRelay` |
+
+Lo que **no** se copió: la notificación de djay va con un servicio en primer plano y la
+nuestra no. Su `PlaybackService` mantiene el proceso vivo con el móvil bloqueado; aquí se
+muestra la notificación y se mantiene la CPU despierta, que cubre el caso normal, pero si
+Android mata el proceso en segundo plano la reproducción se corta. Queda como P1 en el
+roadmap con esta frase exacta: *hace falta un `Service` con
+`foregroundServiceType="mediaPlayback"`*.
+
+Con esto la matriz de paridad pasa de 30 a **34 features** y sigue en 100/100, con 12/12 de
+las obligatorias.

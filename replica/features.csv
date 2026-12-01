@@ -35,3 +35,7 @@ Onda por energia y caratula generada,decks,could,yes,yes,barras coloreadas por t
 Logo tipografia textos y recursos visuales,brand,skip,yes,skip,se reemplazan por propios
 
 Key lock con tempo independiente del tono,transport,must,yes,yes,setSpeed() + setPitch(1.0) en PlaybackParams; boton KEY por deck
+Foco de audio: pausa al perder el foco (llamada u otra app),transport,should,yes,yes,AudioFocusRequest con reanudacion al recuperar el foco
+Wake lock parcial mientras suenan los decks,transport,could,yes,yes,PowerManager.PARTIAL_WAKE_LOCK con timeout de 10 min
+Notificacion con pausa y parar (MediaSession),transport,should,yes,yes,canal neuromix_playback + Notification.MediaStyle + AudioRelay
+Pausa al desenchufar auriculares,transport,could,yes,yes,ACTION_AUDIO_BECOMING_NOISY registrado en runtime
