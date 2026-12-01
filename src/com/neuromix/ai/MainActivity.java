@@ -3621,6 +3621,20 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
 
         });
 
+        final Button keyLockBtn = action("Key lock: ON", new View.OnClickListener() {
+            public void onClick(View v) {
+                boolean on = !settings.getBoolean("snd_keylock", true);
+                settings.edit().putBoolean("snd_keylock", on).apply();
+                ((Button) v).setText("Key lock: " + (on ? "ON" : "OFF"));
+                highlight((Button) v, on);
+                deckA.setKeyLock(on);
+                deckB.setKeyLock(on);
+                action("Key lock: " + (on ? "ON" : "OFF"));
+            }
+        });
+        highlight(keyLockBtn, settings.getBoolean("snd_keylock", true));
+        s.addView(keyLockBtn);
+
         final Button fxRouteBtn = settingsOption(s, "Ruta FX",
                 new String[]{"Pre-fader", "Post-fader"}, "snd_fx_route");
         fxRouteBtn.setOnClickListener(new View.OnClickListener() {
@@ -4460,6 +4474,10 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
         int eqIdx = settings.getInt("snd_eq", 0);
         deckA.setEqTypeIndex(eqIdx);
         deckB.setEqTypeIndex(eqIdx);
+
+        boolean keyLockOn = settings.getBoolean("snd_keylock", true);
+        deckA.setKeyLock(keyLockOn);
+        deckB.setKeyLock(keyLockOn);
 
         int resonance = settings.getInt("snd_filter", 2);
         deckA.setFilterResonance(resonance);

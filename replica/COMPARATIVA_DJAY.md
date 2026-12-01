@@ -130,3 +130,202 @@ Android Views (Java puro, todo programático)
 Ninguna de estas se va a "copiar". Se sustituyen por implementaciones propias y se dice
 claramente en la UI y en `pending-features.md` qué es real y qué es aproximación.
 
+---
+
+## 3. Función por función
+
+Leyenda: ✅ real y equivalente · 🟡 parcial o aproximado · ❌ no existe.
+
+### 3.1 Decks y transporte
+
+| Función | djay | NeuroMix | |
+|---|---|---|---|
+| Cargar pista | MediaCodec a buffer propio | `MediaPlayer` | 🟡 |
+| Play / pausa | transporte del reloj | `MediaPlayer.start/pause` | ✅ |
+| Cue points | hasta **16** por deck, con nombre y color | **1** (`cueSec`) | 🟡 |
+| Auto-play al cue | sí | sí (setting) | ✅ |
+| Loop | auto, manual, grid, pad, bounce, guardados (1–8) | **no existe** | ❌ |
+| Beat jump | 1/2 … 32 beats | no | ❌ |
+| Slip mode | sí | no | ❌ |
+| Pitch bend / jog | sí, con inercia | plato solo visual | ❌ |
+| Scratch / vinilo | sí | no | ❌ |
+| Key lock | élastique, real | no | ❌ |
+| Cambio de tonalidad | ± semitonos, con match por quinta | no | ❌ |
+| Tempo fader | ±8 % a ±75 %, configurable | sí, rango configurable | ✅ |
+| Sync | beat sync sample-accurate + intervalo | alinea posición y ajusta % | 🟡 |
+| Editar BPM / beatgrid | sí, manual y por tapping | no | ❌ |
+| Waveform | multi-modo, color por espectro, beatgrid encima | onda por energía + rejilla | 🟡 |
+| Medidor de fase | sí | no | ❌ |
+
+### 3.2 Mixer
+
+| Función | djay | NeuroMix | |
+|---|---|---|---|
+| Crossfader | 5 curvas (Default/Linear/Constant Power/Dipped/Cut) | 3 curvas | 🟡 |
+| Line faders | curva configurable | curva configurable | ✅ |
+| EQ | 3 bandas Classic (−24…+6 dB, 3300/1000/264 Hz) o Isolator (kill en 275 Hz / 275–5000 Hz / 5000+ Hz) | `android.media.audiofx.Equalizer` (5 bandas fijas del dispositivo) | 🟡 |
+| Filtro | multimodo con resonancia Baja/Media/Alta | intensidad de `BassBoost` | 🟡 |
+| Gain / trim por canal | sí, con Auto Gain | volumen + auto gain | ✅ |
+| VU meters | sí, por canal y master | no | ❌ |
+| Headroom de salida | 0 / −6 / −9 / −12 / −24 dB | factor lineal aplicado al volumen | 🟡 |
+| Salida mono | sí | no aplicable con `MediaPlayer` | ❌ |
+
+Nota técnica: `MediaPlayer.setVolume` recorta a 1.0, así que un margen **positivo**
+(+6 / +3 dB) no puede subir de 1.0 y en la práctica no hace nada. Los negativos sí funcionan.
+
+### 3.3 FX
+
+| Función | djay | NeuroMix | |
+|---|---|---|---|
+| Motor de FX | Sugar Bytes Turnado (filtros, filter bank, chorus, flanger, phaser, delays, reverbs, looper, slicer, stutter, tape stopper, vocoder, amp, lofi, ring mod, tonalizer) | 3 toggles de sistema | ❌ |
+| Cadena de FX | varios FX en serie por deck | no hay cadena | ❌ |
+| FX pre / post fader | conmutable | ajuste guardado | 🟡 |
+| Instant FX / FX macro | sí, con beat | no | ❌ |
+| Pads | hot cue, loop, slicer, sampler, beat jump | 4 marcadores de posición por deck | 🟡 |
+
+### 3.4 Automix
+
+| Función | djay | NeuroMix | |
+|---|---|---|---|
+| Transiciones | 13 clases (Automatic, Backspin, Distance Blend, Echo, EQ, Filter, Hands Up, Neural Mix, Reverb Blend, Reverse, Riser, Slow Down, Turnaround) | 10 estilos | 🟡 |
+| Duración | por compases o automática | barras o segundos | ✅ |
+| Ajuste de tempo | Off / Sync / Sync + tempo blend / Automatic | OFF / SYNC / SYNC+FUSIÓN / AUTO | ✅ |
+| Orden aleatorio / repetir | sí | sí | ✅ |
+| Tiempo máximo por pista | sí | sí | ✅ |
+| Punto de inicio / fin | sí, por compases o segundos | sí | ✅ |
+| Transición con stems | Neural Mix | no | ❌ |
+
+### 3.5 Biblioteca
+
+| Función | djay | NeuroMix | |
+|---|---|---|---|
+| Fuente | MediaStore, carpetas, streaming, catálogo | carpeta vía SAF | 🟡 |
+| Buscador | sí | **no** | ❌ |
+| Filtros por BPM / tonalidad | sí | no | ❌ |
+| Carátulas | sí, reales | iniciales generadas | 🟡 |
+| Listas de reproducción | sí, editables | cola + historial | 🟡 |
+| Ordenar | varios criterios, con similitud y distancia armónica | ajustes guardados, sin efecto | 🟡 |
+| Borrar pista | sí | no | ❌ |
+| Análisis BPM / key | red neuronal + `ARKeyDetector` | heurístico propio, cacheado | 🟡 |
+| Detección de cortes / drops | modelo TFLite | umbral de energía | 🟡 |
+
+### 3.6 MIDI, grabación, sistema
+
+| Función | djay | NeuroMix | |
+|---|---|---|---|
+| MIDI | learn, perfiles, cientos de controladores, MIDI OUT, clock | mapa fijo de notas y CC | 🟡 |
+| Grabación | mix interno, varios formatos | WAV por `AudioPlaybackCapture` (API ≥ 29) | 🟡 |
+| Audio focus / interrupciones | gestionado | **no** | ❌ |
+| Wake lock | sí | no | ❌ |
+| Tema claro / oscuro | sí, + temas de deck | fijo oscuro | ❌ |
+| Idiomas | multi-idioma | solo español | ❌ |
+| Accesibilidad | etiquetado completo | 2 `contentDescription` en toda la app | ❌ |
+
+---
+
+## 4. Ajuste por ajuste: qué hace djay y qué hace el nuestro
+
+Los nombres en **negrita** son la clave de `SharedPreferences` en NeuroMix.
+
+### 4.1 General → Carga de canciones
+
+| Ajuste | djay | NeuroMix |
+|---|---|---|
+| Iniciar reproducción al cargar | la pista arranca sola al soltarla en el deck | `gen_start_play`: **guardado, sin efecto** |
+| Restablecer EQ, FX, tempo | deja el canal limpio en cada carga | `gen_reset_eq`: guardado, sin efecto |
+| Restablecer controles de Neural Mix | vuelve los stems a 0 dB | `gen_reset_neural`: guardado, sin efecto (no hay stems) |
+| Proteger disco activo | evita cargar por error encima del deck sonando | `gen_protect_disk`: guardado, sin efecto |
+| Ir a Cue Point al cargar | posiciona en el cue guardado | `gen_cue`: guardado, sin efecto |
+| Activar loop al cargar | reactiva el loop guardado | `gen_loop`: guardado, sin efecto |
+
+### 4.2 General → Modo del sync
+
+| Ajuste | djay | NeuroMix |
+|---|---|---|
+| Tipo de sincronización | *BEAT + BPM* alinea beats; *BPM only* solo iguala el tempo | `gen_sync_type`: guardado, sin efecto. El sync siempre alinea posición y tempo a la vez |
+| Intervalo de sincronización | *1 beat* o *1 bar*: cada cuánto re-engancha | `gen_sync_interval`: guardado, sin efecto |
+| Mantener sync tras pausa, scratch o salto de cue | el deck sigue clavado después de tocar | `gen_keep_sync`: guardado, sin efecto |
+| Mantener sync al cargar canción | hereda el sync del deck | `gen_sync_on_load`: guardado, sin efecto |
+| Restablecer tempo al desactivar sync | vuelve el tempo a 0 % | `gen_reset_tempo`: guardado, sin efecto |
+
+### 4.3 General → Control de tempo
+
+| Ajuste | djay | NeuroMix |
+|---|---|---|
+| Rango | ±8 / ±10 / ±16 / ±25 / ±50 / ±75 % | **`tempo_range`**: cableado de verdad (`setTempoRange`) |
+| Invertir slider de tempo | sube al bajar el fader | **`gen_invert_slider`**: cableado (se aplica al mover el fader), sin flechas ± |
+| Retraso de reproducción | 0–400 ms antes de que suene el play | **`gen_play_delay`**: cableado en `DeckView.togglePlay()` con `Handler.postDelayed` |
+| Retraso de pausa | 0–400 ms antes de que pare | **`gen_pause_delay`**: cableado igual |
+
+### 4.4 General → Crossfader FX
+
+| Ajuste | djay | NeuroMix |
+|---|---|---|
+| Reproducción automática al mover el crossfader | el deck que entra arranca solo | `gen_xfade_autoplay`: guardado, sin efecto |
+| Modo de sincronización | Off / Sync / Sync + Blend (mezcla tempo y fase) | `gen_xfade_sync`: guardado, sin efecto |
+| Tipo de Crossfader FX | Echo, Filter, Tremolo, Sweep, Riser, Neural Mix + Tempo Blend y "Mix now" | **no existe** |
+
+### 4.5 Sonido → Mixer
+
+| Ajuste | djay | NeuroMix |
+|---|---|---|
+| Crossfader curva | Default, Linear, Constant Power (dipping), Dipped, Cut | **`snd_xfade_curve`**: el botón cicla las 5 opciones, pero el motor usa `cross_curve` con **3** curvas. Las opciones 3 y 4 caen en "energía constante" |
+| Linefader curva | Default, Linear, Dipped, Cut | **`snd_line_curve`**: cableado (3 curvas) |
+| Tipo de ecualizador | *Classic* (−24…+6 dB, 3300/1000/264 Hz) o *Isolator* (kill total). También layouts Neural Mix | **`snd_eq`**: cableado. *Isolator* desactiva el preset del `Equalizer`; **no hay kill real ni frecuencias djay**, son las 5 bandas del teléfono |
+| Resonancia del filtro | Baja, Media, Alta | **`snd_filter`**: cableado, escala la fuerza del `BassBoost` (×0,5 / ×1 / ×1,2) |
+| Ruta FX | pre-fader (el FX se oye aunque bajes el canal) o post-fader | **`snd_fx_route`**: se guarda y se aplica al estado, pero los FX de Android no tienen concepto de pre/post real |
+
+### 4.6 Sonido → Volumen y salida de audio
+
+| Ajuste | djay | NeuroMix |
+|---|---|---|
+| Gain automático | iguala el volumen percibido entre pistas | **`snd_autogain`**: cableado, aplica la ganancia calculada del análisis |
+| Desvincular ganancia de controlador y pantalla | permite mover el fader físico sin saltar el de pantalla (soft takeover + ghost fader) | **`snd_unlink_gain`**: cableado parcialmente (solo afecta al flag de UI) |
+| Salida mono | suma L+R | **`snd_mono`**: `setMonoOutput()` guarda el flag pero `MediaPlayer` no permite downmix. **Sin efecto real** |
+| Limitador de audio | limitador real en el bus master | **`snd_limiter`**: cableado, pero es un clamp a 0.9, no un limitador con lookahead |
+| Margen de salida | 0 / −6 / −9 / −12 / −24 dB (y +3 / +6) | **`snd_output_margin`**: cableado como factor lineal. Los valores positivos no pueden pasar de 1.0 |
+
+### 4.7 Automix
+
+| Ajuste | djay | NeuroMix |
+|---|---|---|
+| Transición | Automatic, Fade, Filter, EQ, Echo, Dissolve, Neural Mix (+ Backspin, Riser, Slow Down, Turnaround, Hands Up, Reverb Blend, Distance Blend) | **`am_transition`**: cableado a 10 estilos. El desplegable ofrece 14; los índices 10–13 colapsan a *ALEATORIO* |
+| Duración | barras (auto según BPM) o segundos | **`am_duration_mode`** + **`am_duration_bars`**: el modo está cableado; las **barras** solo cambian desde el panel Automix, el setting no las aplica |
+| Ajustar tempo | Off / Sync / Sync + tempo blend / Automatic | **`am_tempo`**: cableado a los 4 modos del controlador |
+| Usar orden aleatorio | sí | **`am_shuffle`**: cableado |
+| Repetir | sí | **`am_repeat`**: cableado |
+| Tiempo máximo de reproducción | corta la pista a X minutos | **`am_max_time`**: cableado (dispara la transición antes) |
+| Punto de inicio / fin | por compases o segundos | `am_start_*` / `am_end_*`: el controlador respeta `startPoint()`, pero los campos de segundos/barras del panel son los que mandan |
+
+### 4.8 Biblioteca
+
+| Ajuste | djay | NeuroMix |
+|---|---|---|
+| Rango de BPM | limita el análisis o el filtro a un rango | `lib_bpm_range`: guardado, sin efecto |
+| Detección de cambio de tempo | avisa si la pista cambia de BPM | `lib_tempo_change`: guardado, sin efecto |
+| Match de tonalidad | Exact o Fuzzy (rueda de quintas) | `lib_key_match`: guardado, sin efecto |
+| Formato de tonalidad | Camelot, clásico, Open Key… | `lib_key_format`: guardado, sin efecto |
+| Ordenar por | BPM, tonalidad, similitud, distancia… | `lib_sort`: guardado, sin efecto |
+| Teclas en colores | colorea por compatibilidad armónica | `lib_key_colors`: guardado, sin efecto |
+| Eliminar de la cola al reproducir | la pista sale de Up Next al sonar | `lib_queue_remove`: cableado |
+
+### 4.9 Avanzado
+
+| Ajuste | djay | NeuroMix |
+|---|---|---|
+| Auto-play al activar cue point | salta y suena | `adv_cue_autoplay`: guardado, sin efecto |
+| Guardar bucle activo al poner cue | el cue guarda también el loop | `adv_loop_save`: guardado, **no hay loops** |
+| Fijar el Start CUE al comienzo del bucle | sí | `adv_loop_start`: guardado, sin loops |
+| Desactivar el bucle al saltar fuera | sí | `adv_loop_exit`: guardado, sin loops |
+| Cuantizar bucles al beat | sí | `adv_loop_quantize`: guardado, sin loops |
+| Formato de grabación | WAV, AIFF, MP3… | `adv_rec_format`: guardado. **Siempre WAV** 44,1 kHz / 16 bit / estéreo |
+| Pre-Cueing: selección automática | elige la salida de auriculares sola | `adv_precue_auto`: guardado. No hay bus de cue (Android no da 2 salidas) |
+
+### 4.10 Dispositivos MIDI
+
+| Ajuste | djay | NeuroMix |
+|---|---|---|
+| Modo Cut del crossfader | el crossfader del controlador corta en seco | `midi_cut`: guardado, sin efecto sobre el mapa fijo |
+| Invertir crossfader | invierte A/B | **`midi_invert`**: cableado (sí invierte) |
+| Bluetooth MIDI | emparejamiento desde la app | no; depende del sistema |
+

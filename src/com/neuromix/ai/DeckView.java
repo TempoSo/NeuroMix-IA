@@ -61,6 +61,7 @@ final class DeckView extends LinearLayout {
     private final Button syncBtn;
     private final Button setBtn;
     private final Button cueBtn;
+    private final Button keyBtn;
     private double cueSec = -1;
     private int tempoMin = 70;
     private int tempoMax = 130;
@@ -81,6 +82,7 @@ final class DeckView extends LinearLayout {
     boolean monoOutput = false;
     float outputMargin = 1.0f; // 1.0 = sin margen, 0.5 = -6 dB, etc.
     boolean eqTypeIsolator = false;
+    boolean keyLock = true; // djay: key lock activo por defecto
     int filterResonance = 2; // 0=Bajo, 1=Medio, 2=Alto
     private boolean compact;
     /** Estado del MediaPlayer: true tras onPrepared (prepareAsync terminó). */
@@ -150,6 +152,10 @@ final class DeckView extends LinearLayout {
         });
         cueRow.addView(setBtn, buttonParams(ctx, 0, 1f));
         cueRow.addView(cueBtn, buttonParams(ctx, 0, 1f));
+        keyBtn = consoleButton(ctx, "KEY ON", new OnClickListener() {
+            public void onClick(View v) { setKeyLock(!keyLock); }
+        });
+        cueRow.addView(keyBtn, buttonParams(ctx, 0, 1f));
         addView(cueRow, matchWidth(ctx));
 
         // El PLAY vive en la barra inferior, a un lado del crossfader.
@@ -419,7 +425,8 @@ final class DeckView extends LinearLayout {
         try {
             PlaybackParams pp = player.getPlaybackParams();
             pp.setSpeed((float) tempoMul);
-            pp.setPitch((float) tempoMul);
+            // Key lock: el tempo cambia, el tono no.
+            pp.setPitch(keyLock ? 1.0f : (float) tempoMul);
             player.setPlaybackParams(pp);
         } catch (Exception ignored) {
         }
@@ -615,7 +622,15 @@ final class DeckView extends LinearLayout {
         eqTypeIsolator = (idx == 1);
         applyFx();
     }
-void setFilterResonance(int resonance) {
+    void setKeyLock(boolean on) {
+        keyLock = on;
+        keyBtn.setText(on ? "KEY ON" : "KEY OFF");
+        applyTempo(tempoPercent());
+    }
+
+    boolean isKeyLock() { return keyLock; }
+
+    void setFilterResonance(int resonance) {
         filterResonance = resonance;
     }
 
