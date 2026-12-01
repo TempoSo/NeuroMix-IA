@@ -13,16 +13,18 @@ Hacer que el Automix funcione como el de djay: transiciones suaves, sincronizaci
 - ✅ Puntos de inicio/final automáticos
 - ✅ Preparación de pista entrante
 - ✅ Shuffle / Repeat / Auto-sync
+- ✅ Beat grid + onset/HPSS (FASE 1) y phase locking (FASE 5)
+- ✅ Sync real a nivel de beat (FASE 2)
+- ✅ Key detection (FASE 3)
+- ✅ EQ 3 bandas / filtro / reverb reales en transición (FASE 4)
+- ✅ Intro/outro + puntos start/end inteligentes (FASE 6)
+- ✅ Caché de análisis + ticker 120 ms (FASE 7)
+- ✅ Recuperación al final de pista (BUG-06): si la transición no llegó a
+  dispararse, el deck recarga y arranca la siguiente pista solo.
 
 ## Lo que falta para "perfecto"
-- ❌ Beat grid (sincronización precisa de beats, no solo BPM)
-- ❌ Sync real (sincronizar dos pistas automáticamente a nivel de beat)
-- ❌ Key detection (tonalidad) para compatibilidad armónica
-- ❌ Transiciones reales con EQ de 3 bandas, filtro real, reverb
-- ❌ Phase locking (mantener sync durante la transición)
-- ❌ Puntos de inicio/final inteligentes
-- ❌ Ajuste de tempo real con phase locking
-- ❌ Análisis en tiempo real optimizado
+- ⏳ Verificación en dispositivo real de las 7 fases + BUG-06 (sin emulador:
+  VT-x off; se valida por ADB Wi-Fi + dumpsys + OCR cuando hay dispositivo).
 
 ## Limitaciones REALMENTE imposibles en Android (no incluidas)
 - ❌ Pre-cueing real (salida a auriculares separada) — Android no soporta múltiples salidas de audio simultáneas.

@@ -2327,6 +2327,22 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
         status("Punto CUE deck " + deck.id + " en " + clock(pos));
     }
 
+    /**
+     * Fin de pista (onCompletion). Con Automix activo, el controlador recupera
+     * el ciclo: pasa la pista al historial, carga la siguiente y arranca el
+     * deck; sin Automix solo se actualiza el estado.
+     */
+    public void onTrackEnded(DeckView deck) {
+        if (automix != null && automix.isActive()) {
+            automix.onTrackEnded(deck.id);
+            refreshAutomixButtons();
+            refreshLibrary();
+        } else {
+            status("Terminó " + deck.name + ".");
+            refreshLibrary();
+        }
+    }
+
     private void onStatus(String msg) {
         if (aiStatus != null) aiStatus.setText(msg);
         if (autoStatus != null) autoStatus.setText(brief(msg));

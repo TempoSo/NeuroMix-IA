@@ -19,6 +19,7 @@
 | P2 ajustes completos (30/11) | 2026-11-30 | done | Secciones `General / Sonido / Automix / Biblioteca / Avanzado / MIDI` sin "Mi djay" (es cuenta), con selectores en ciclo y toggles persistentes, Volumen Principal/Pre-Cue/Split, MIDI conectable. Mapeado por OCR contra djay real. Verificado en móvil. |
 | BPM guardado (30/11) | 2026-11-30 | done | Al analizar pistas, el BPM se guarda en `SharedPreferences` con clave `saved_bpm`. No se reinicia al limpiar cola ni al cerrar la app. Verificado en compilación + dispositivo real. |
 | BUG-05 crash de modos (30/11) | 2026-11-30 | fixed | `detach(deckA/deckB)` antes de re-add en `showMode()`. 6 secuencias verificadas vivas, 0 excepciones. |
+| BUG-06 Automix parado al fin de pista (30/11) | 2026-11-30 | fixed | `beginTransition()` sin exigir `decksReady()` (la transición no se perdía si el análisis tardaba); `AutomixController.onTrackEnded()` recarga y arranca la siguiente pista (o detiene si no hay cola); `DeckView` con `prepared/pendingPlay/pendingSeek` para no perder `play()`/`seek()` durante `prepareAsync()`. 9 checks F06 en JVM. Pendiente de verificación en dispositivo. |
 
 ## Notas
 
@@ -40,4 +41,4 @@
   `ABRIR DECKS COMPLETOS`. Párrafos con `matchWidth()` y sin ellipsize para
   que nada se corte; botones con más padding; `addPanel()` da altura mínima a
   AUTOMIX/BIBLIOTECA. `setDropMark` recibe segundos y la onda normaliza el rango.
-- Suite: 22/22 casos JVM, 31/31 checks estáticos, paridad 100 %.
+- Suite: 31/31 casos JVM, 31/31 checks estáticos, paridad 100 %.

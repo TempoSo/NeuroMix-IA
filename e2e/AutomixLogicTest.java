@@ -36,6 +36,7 @@ public final class AutomixLogicTest {
         boolean prepareIncoming = true;
         String markPlayed;
         String lastLoaded;
+        double lastSeek = -1;
 
         public boolean decksReady() { return decksReady; }
         public boolean isPlaying(String id) { return playing.contains(id); }
@@ -57,7 +58,7 @@ public final class AutomixLogicTest {
         public void setEqBand(String id, int band, int gain) { }
         public void setFilter(String id, boolean on, int strength) { }
         public void setReverb(String id, boolean on) { }
-        public void seek(String id, double sec) { }
+        public void seek(String id, double sec) { lastSeek = sec; }
         public void play(String id) { playing.add(id); }
         public void pause(String id) { playing.remove(id); }
         public void status(String message) { actions.add("STATUS " + message); }
@@ -123,6 +124,7 @@ public final class AutomixLogicTest {
         tempoRangeClamp();
         autoSyncOff();
         repeatFalseStops();
+        trackEndedRecovery();
         randomStylePicksRealStyle();
         backspinTempoRecovers();
         maxSongTriggersEarly();
@@ -210,6 +212,56 @@ public final class AutomixLogicTest {
         check("F01 sin repetir se detiene", !c.isActive(), "active=true");
         check("F01 avisa del alto", h.allActions().contains("AUTOMIX DETENIDO"),
                 h.allActions());
+    }
+
+    /** Fin de pista sin transición: el Automix recarga la siguiente y sigue. */
+    private static void trackEndedRecovery() {
+        // a) Recuperación activa: termina la pista actual y arranca la siguiente.
+        FakeHost h = host();
+        AutomixController c = new AutomixController(h, new Handler());
+        c.start(); // current=A (cross 0), incoming=B
+        h.markPlayed = null;
+        h.lastLoaded = null;
+        h.lastSeek = -1;
+        c.onTrackEnded("A");
+        check("F06 pista terminada va al historial", "A".equals(h.markPlayed),
+                String.valueOf(h.markPlayed));
+        check("F06 recarga la siguiente en el mismo deck", "A".equals(h.lastLoaded),
+                String.valueOf(h.lastLoaded));
+        check("F06 la siguiente empieza desde el inicio", h.lastSeek == 0,
+                "lastSeek=" + h.lastSeek);
+        check("F06 el deck vuelve a sonar", h.playing.contains("A"), h.playing.toString());
+        check("F06 el automix sigue activo", c.isActive(), "active=false");
+
+        // b) Ignorado mientras hay una transición en curso.
+        FakeHost h2 = host();
+        AutomixController c2 = new AutomixController(h2, new Handler());
+        c2.performOnce(); // entra en transición A → B
+        h2.markPlayed = null;
+        h2.lastLoaded = null;
+        c2.onTrackEnded("A");
+        check("F06 ignorado durante transición",
+                h2.markPlayed == null && h2.lastLoaded == null,
+                "markPlayed=" + h2.markPlayed + " lastLoaded=" + h2.lastLoaded);
+
+        // c) Ignorado con el automix detenido.
+        FakeHost h3 = host();
+        AutomixController c3 = new AutomixController(h3, new Handler());
+        c3.onTrackEnded("A");
+        check("F06 ignorado con automix detenido",
+                h3.markPlayed == null && h3.lastLoaded == null,
+                "markPlayed=" + h3.markPlayed + " lastLoaded=" + h3.lastLoaded);
+
+        // d) Sin cola de siguiente: se detiene en vez de dejar silencio.
+        FakeHost h4 = host();
+        AutomixController c4 = new AutomixController(h4, new Handler());
+        c4.start();
+        h4.prepareIncoming = false;
+        h4.markPlayed = null;
+        c4.onTrackEnded("A");
+        check("F06 sin siguiente pista se detiene", !c4.isActive(), "active=true");
+        check("F06 avisa del alto sin cola", h4.allActions().contains("AUTOMIX DETENIDO"),
+                h4.allActions());
     }
 
     private static void setField(Object target, String name, Object value) {

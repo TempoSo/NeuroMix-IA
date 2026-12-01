@@ -306,14 +306,36 @@ final class AutomixController {
 
     /** Transición manual (botón TRANSICIÓN) o disparo automático. */
     void performOnce() {
-        if (!host.ensureDecks() || !host.decksReady()) {
-            host.status("Carga y analiza dos pistas primero.");
+        if (!host.ensureDecks()) {
+            host.status("Carga dos pistas primero.");
             return;
         }
         current = host.crossProgress() < 50 ? "A" : "B";
         incoming = other(current);
         incomingPrepared = false;
         beginTransition();
+    }
+
+    /**
+     * Fin de pista (onCompletion) con Automix activo. Si la transición no
+     * llegó a dispararse (p. ej. la pista entrante seguía analizándose y
+     * decksReady() era false), el ciclo se recupera: la terminada pasa al
+     * historial y el mismo deck arranca con la siguiente de la cola.
+     */
+    void onTrackEnded(String id) {
+        if (!active || transitioning || id == null || !id.equals(current)) return;
+        host.markPlayed(id);
+        if (!host.prepareIncoming(id)) {
+            // Sin pista que cargar: se detiene en vez de dejar silencio.
+            stop();
+            return;
+        }
+        host.seek(id, 0);
+        host.play(id);
+        applySyncIfNeeded(id, incoming);
+        host.action("SIGUIENTE PISTA · deck " + id);
+        host.status("Suena " + host.trackLabel(id) + ". Transición "
+                + startBeforeEnd + " s antes del final.");
     }
 
     /** Sincroniza dos decks a nivel de beat (sync real). */
@@ -408,15 +430,19 @@ final class AutomixController {
     }
 
     private void beginTransition() {
-        if (transitioning || !host.decksReady()) return;
+        if (transitioning) return;
+        // No exigimos decksReady(): si la pista entrante aún se analiza, la
+        // transición se dispara igual (BPM/fase se degradan hasta el análisis).
+        // Exigirla impedía la transición y la canción terminaba en silencio.
+        if (!incomingPrepared) {
+            incomingPrepared = host.prepareIncoming(incoming);
+            if (!incomingPrepared) return; // sin entrante aún: se reintenta en el tick
+        }
         transitioning = true;
         // ALEATORIO elige un estilo real por transición, no solo cambia la etiqueta.
         activeStyle = style == 9 ? (int) (Math.random() * 9) : style;
         lastReverseStep = -1;
         reverseAnchor = Math.max(0, host.positionSec(current));
-        if (!incomingPrepared) {
-            incomingPrepared = host.prepareIncoming(incoming);
-        }
 
         double targetBpm = host.currentBpm(current);
         if (targetBpm <= 0) targetBpm = host.currentBpm(incoming);

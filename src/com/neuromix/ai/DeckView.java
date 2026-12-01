@@ -39,6 +39,7 @@ final class DeckView extends LinearLayout {
         void onDeckChanged(DeckView deck);
         void onSyncDeck(DeckView deck);
         void onSetCue(DeckView deck);
+        void onTrackEnded(DeckView deck);
     }
 
     final String id;
@@ -81,6 +82,12 @@ final class DeckView extends LinearLayout {
     String eqType = "Clásico";
     int filterResonance = 2; // 0=Bajo, 1=Medio, 2=Alto
     private boolean compact;
+    /** Estado del MediaPlayer: true tras onPrepared (prepareAsync terminó). */
+    private boolean prepared;
+    /** play() pedido mientras prepareAsync sigue en curso: arranca en onPrepared. */
+    private boolean pendingPlay;
+    /** seek() pedido antes de preparar: se aplica en onPrepared. */
+    private double pendingSeek = -1;
 
     private boolean fxBass;
     private boolean fxEq;
@@ -301,16 +308,34 @@ final class DeckView extends LinearLayout {
             player.setAudioStreamType(AudioManager.STREAM_MUSIC);
             player.setOnPreparedListener(new MediaPlayer.OnPreparedListener() {
                 public void onPrepared(MediaPlayer mp) {
+                    prepared = true;
                     applyTempo(tempo.getProgress() + tempoMin);
                     applyGain(host.crossPos());
                     applyFx();
                     updateInfo();
+                    // Reproducir/seek pedidos mientras prepareAsync seguía en curso.
+                    if (pendingSeek >= 0) {
+                        try {
+                            mp.seekTo((int) (pendingSeek * 1000));
+                        } catch (Exception ignored) {
+                        }
+                        pendingSeek = -1;
+                    }
+                    if (pendingPlay) {
+                        pendingPlay = false;
+                        try {
+                            if (!mp.isPlaying()) mp.start();
+                            showPlaying(true);
+                        } catch (Exception ignored) {
+                        }
+                    }
                 }
             });
             player.setOnCompletionListener(new MediaPlayer.OnCompletionListener() {
                 public void onCompletion(MediaPlayer mp) {
                     showPlaying(false);
                     wave.setProgress(0f);
+                    host.onTrackEnded(DeckView.this);
                 }
             });
             player.prepareAsync();
@@ -355,21 +380,18 @@ final class DeckView extends LinearLayout {
             host.toast("Carga una pista primero");
             return;
         }
-        try {
-            if (player.isPlaying()) {
-                player.pause();
-                showPlaying(false);
-            } else {
-                player.start();
-                showPlaying(true);
-            }
-        } catch (Exception e) {
-            host.toast("No se pudo reproducir");
-        }
+        // Usa play()/pause() para respetar pendingPlay durante prepareAsync.
+        if (isPlaying() || pendingPlay) pause();
+        else play();
     }
 
     void seek(double seconds) {
         if (player == null) return;
+        if (!prepared) {
+            // getDuration/seekTo fallan antes de onPrepared: se aplica al terminar.
+            pendingSeek = Math.max(0, seconds);
+            return;
+        }
         try {
             int ms = (int) Math.max(0, Math.min(player.getDuration(), seconds * 1000));
             player.seekTo(ms);
@@ -494,6 +516,12 @@ final class DeckView extends LinearLayout {
 
     void play() {
         if (player == null) return;
+        if (!prepared) {
+            // prepareAsync en curso: arrancará en onPrepared (deck mudo si no).
+            pendingPlay = true;
+            showPlaying(true);
+            return;
+        }
         try {
             if (!player.isPlaying()) {
                 player.start();
@@ -504,6 +532,7 @@ final class DeckView extends LinearLayout {
     }
 
     void pause() {
+        pendingPlay = false;
         if (player == null) return;
         try {
             if (player.isPlaying()) player.pause();
@@ -711,6 +740,9 @@ final class DeckView extends LinearLayout {
     }
 
     void release() {
+        prepared = false;
+        pendingPlay = false;
+        pendingSeek = -1;
         if (player != null) {
             try {
                 if (player.isPlaying()) player.stop();

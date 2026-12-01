@@ -94,6 +94,41 @@ final, en “A comprobar”.
   activo → todas `mCurrentFocus=...MainActivity`, **0 FATAL EXCEPTION**.
 - **Estado:** corregido y verificado en dispositivo real.
 
+## BUG-06 — El Automix se paraba al terminar una canción
+
+- **Severidad:** S1 (el Automix moría en silencio tras una pista).
+- **Síntoma:** reportado por el usuario: el Automix arrancaba bien pero, al
+  finalizar una canción, dejaba de haber transición y todo quedaba en silencio
+  con el botón aún en DETENER.
+- **Causa REAL (3 fallos encadenados):**
+  1. `beginTransition()` exigía `host.decksReady()` (ambos decks analizados).
+     `prepareIncoming()` carga la pista entrante con `analysis = null` hasta que
+     el análisis termina en el executor; si ese análisis tardaba más que los
+     3 s de margen (o estaba encolado tras "Analizar todo"), la transición
+     **nunca** se disparaba y la pista llegaba a `onCompletion` en silencio.
+  2. `onCompletion` no hacía nada: no había recuperación posible.
+  3. `DeckView.play()` llamaba a `player.start()` durante `prepareAsync()` y
+     la `IllegalStateException` se tragaba → deck mudo aunque se pidiera play.
+- **Fix:**
+  - `AutomixController.beginTransition()` ya no exige `decksReady()`; solo
+     requiere que la pista entrante esté cargada (`prepareIncoming`), y si no
+     lo está se reintenta en el siguiente tick (120 ms). Los guards internos
+     (`phaseLock`, `tempoRamp`, `syncBeats`) siguen degradándose solos.
+  - Nuevo `AutomixController.onTrackEnded(String)`: con Automix activo y fuera
+     de transición, pasa la pista terminada al historial, carga la siguiente en
+     el mismo deck, la arranca desde 0 y re-aplica el sync; sin cola, detiene
+     el Automix. `MainActivity.onTrackEnded(DeckView)` lo enlaza desde
+     `onCompletion`.
+  - `DeckView` gana `prepared`/`pendingPlay`/`pendingSeek`: `play()` y `seek()`
+     pedidos durante `prepareAsync()` se aplican en `onPrepared()` (antes,
+     `start()`/`seekTo()` lanzaban y se ignoraban).
+  - `performOnce()` ya no exige `decksReady()` (solo `ensureDecks`).
+- **Evidencia:** `e2e/AutomixLogicTest.java`, caso `trackEndedRecovery` (9
+  checks: recarga y arranque, ignorado en transición, ignorado inactivo,
+  parada sin cola). Suite: 31/31 JVM + 31/31 checks + paridad 100/100.
+- **Estado:** compilado y en suite verde; **pendiente de verificación en
+  dispositivo real** (el Automix debe cruzar el final de una pista solo).
+
 ## A comprobar (no reportados como bugs)
 
 - **Cambio de wallpaper:** `listenToWallpaper()` llama a `recreate()`, lo que
@@ -115,5 +150,5 @@ final, en “A comprobar”.
 
 ## Resumen
 
-- Reproducidos: 1 (S2), corregido: 1, abiertos S1: 0, abiertos S2: 0.
-- Pruebas JVM: 22/22. Checks estáticos: 26/26. Paridad de features: 100/100.
+- Reproducidos: 2 (S1, S2), corregidos: 2, abiertos S1: 0, abiertos S2: 0.
+- Pruebas JVM: 31/31. Checks estáticos: 31/31. Paridad de features: 100/100.
