@@ -250,3 +250,31 @@ desafinado: era un rizado.
   md5 99dcf680... y `neuromix-fuentes.zip` md5 1d33bf19...).
 - **Pendiente:** escucha en el movil. Sin ADB no se puede instalar ni mirar el
   logcat; hasta que el usuario vuelva a casa esto esta medido, no escuchado.
+
+### Segunda grabacion, esta vez en WAV (137,6 s)
+
+El usuario repitio la prueba grabando en WAV (contenedor sin perdida) y
+cambiando de pistas: ACIDO III de 0 a 51 s, cambio de pista, y Beso Al Aire de
+62 a 137 s, con subidas y bajadas hasta +-20 %.
+
+- Key lock: el croma de cada tramo comparado con el primero de su propia pista
+  da 0,96-1,00 en ACIDO III y 0,87-0,99 en Beso, siempre con **giro de 0
+  semitonos**. Ni una desafinacion, tambien en los extremos.
+- Pico -4,5 dBFS: no hay recorte. Nivel estable por tramos (de -11,4 a -17,6
+  dBFS) y ni un clic dentro de la musica; los 210 y 387 clics que salen entre
+  los segundos 52 y 60 son el cambio de pista y el aviso de la app, no el motor.
+- **Lo que esta grabacion no puede decir:** de que build viene. Se probo un
+  detector de la linea espectral de la envolvente en 57,34 Hz (hop del solape al
+  50 %) y en 114,84 Hz (hop del 75 %). En senales de laboratorio separa 70 dB,
+  pero en musica el fondo ya tiene energia en esas bandas: da una mediana de 6,6
+  y 7,7 dB en esta grabacion y 7,2 y 7,8 dB en la anterior, sin diferencia
+  utilizable. Y el WAV es solo el contenedor de la grabacion: si las pistas del
+  movil siguen siendo los mismos MP3 de 160 kbps, el codec sigue en la cadena.
+- Para cerrarlo por oido se preparo un kit controlado (`tools/audio_scan.py`
+  quedo en el repo como analizador): el mismo trozo de 20 s renderizado a 1,0x,
+  +20 % y -20 % con el motor nuevo y con el viejo, todo a igual ganancia.
+  Medido en ese par: el pico de rizado a +20 % baja 9,4 dB (de +1,8 a -7,6 dB),
+  sin cambiar nivel, brillo ni ataques. Kit: https://gofile.io/d/BMZnz0Y1
+  (HTTP 200, md5 616e3fa2...).
+- **Pendiente:** que el usuario diga si la grabacion es con el APK de las 09:10
+  (solape del 75 %) o con el anterior, y su escucha del kit.
