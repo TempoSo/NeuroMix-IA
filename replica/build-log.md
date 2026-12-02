@@ -470,3 +470,35 @@ Espectro de la salida contra el PCM de 48 kHz original: dentro de +-0,4 dB de
 100 Hz a 16 kHz. Un tono de 23,5 kHz en la entrada queda en -75 dBFS (antes
 se plegaba a 18 kHz con -28 dB). Version 1.4 (versionCode 5).
 
+### Version 1.4 - confirmado con una grabacion real
+
+El usuario grabo la app con la 1.4 (214,09 s) sobre el MP3 original
+("Algo mejor que hacer", 201,13 s, 48 kHz). La pista arranca 9,50 s dentro de
+la grabacion y el desfase aguanta igual hasta el final: velocidad 1,00000.
+Ocho tramos comparados muestra a muestra:
+
+| comprobacion | resultado |
+|---|---|
+| correlacion de forma de onda | 0,995-0,997 |
+| croma (tono) | 1,000 |
+| nivel | 3,0 dB por debajo, constante en todo el tema |
+
+Ese -3 dB es la ganancia del deck, no coloracion: si el remuestreo coloreara,
+el desvio cambiaria entre graves y agudos y entre tramos, y no lo hace.
+BUG-17 queda cerrado en dispositivo.
+
+### Fase 3 - cerrada: el vocoder no gana
+
+Escucha del kit (10 clips, mismo nivel) por el usuario:
+
+- A 0,8x, 02 (WSOLA) y 03 (vocoder) suenan casi iguales.
+- A 1,2x, 04 (WSOLA) suena mejor que 05 (vocoder).
+
+Sumado a la medida (WSOLA dentro de 0,4 dB del original; vocoder 0,9-1,6 dB
+de media y hasta 9 dB en un tercio de octava), no hay motivo para portar el
+vocoder a Java. Fase 3 cerrada con la medida y la escucha delante. El ruido de
+empalme del WSOLA se queda como limite conocido de la tecnica; no se persigue
+mas. El prototipo `tools/pv_probe.py` se queda como referencia, sin entrar en
+la app.
+
+

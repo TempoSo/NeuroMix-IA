@@ -459,7 +459,12 @@ Pairs of numbers (medidos con el mismo test):
 - **Medida:** 30 s de una pista real a 48 kHz por el motor Java: la 1.3 daba
   32,67 s (estirada), la 1.4 da 30,00 s. Espectro dentro de +-0,4 dB hasta
   16 kHz del PCM original y un tono de 23,5 kHz rechazado a -75 dBFS.
-- **Estado:** corregido en 1.4 (versionCode 5). **Sin verificar en
-  dispositivo:** falta oir una pista de 48 kHz a 0 % y comprobar que va al
-  ritmo del original. La cache vieja se regenera sola en la primera carga.
+- **Estado:** corregido en 1.4 (versionCode 5) y **verificado en
+  dispositivo** con la grabacion de la app (214,09 s) y el MP3 original
+  (201,13 s): la pista arranca 9,50 s dentro de la grabacion y el desfase se
+  mantiene igual hasta el final, o sea velocidad 1,00000. En ocho tramos
+  comparados muestra a muestra: correlacion 0,995-0,997, croma 1,000 (sin
+  cambio de tono) y nivel 3,0 dB por debajo del MP3, constante en todo el tema
+  (es la ganancia del deck, no coloracion). La cache vieja se regenera sola en
+  la primera carga.
 
