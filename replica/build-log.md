@@ -312,9 +312,10 @@ lineas. Se queda el solape del 75 %.
   pistas densas es el limite del WSOLA en el dominio del tiempo (empalmes cada
   8,7 ms y fase de cada parcial saltando en cada empalme) mas los artefactos del
   MP3 de 160 kbps de origen. Para bajarla de ahi hace falta un vocoder de fase
-  con bloqueo de fase por pico (familia de elastique), que es fase 3 y no un
-  ajuste de constantes.
-- **Pendiente:** la escucha del kit y la decision sobre fase 3.
+  con bloqueo de fase por pico (familia de elastique), que es el experimento
+  2.3 y no un ajuste de constantes. La fase 3 del plan es otra cosa: los
+  biquads del EQ y el filtro.
+- **Pendiente:** la escucha del kit y la decision sobre el experimento 2.3.
 
 ### Version 1.2 - grabacion interna arreglada (BUG-14)
 
@@ -379,7 +380,7 @@ WSOLA se queda a 0,01 dB de la media del original. Un vocoder bien afinado no
 tiene por que perder eso, pero afinarlo es otro proyecto: hay que decidir
 ventana y salto por banda, sembrar la fase en los ataques sin borrar el ataque,
 y aun asi cuesta mas CPU. No compensa para una diferencia que la escucha
-describio como sutil. Fase 3 queda aparcada con esta medida delante.
+describio como sutil. El experimento 2.3 queda aparcado con esta medida delante.
 
 > Ojo: los numeros de esta tabla salieron con dos fallos en el prototipo (fase
 > en unidades equivocadas y borde sin suelo de normalizacion). Valen como
@@ -487,7 +488,10 @@ Ese -3 dB es la ganancia del deck, no coloracion: si el remuestreo coloreara,
 el desvio cambiaria entre graves y agudos y entre tramos, y no lo hace.
 BUG-17 queda cerrado en dispositivo.
 
-### Fase 3 - cerrada: el vocoder no gana
+### Experimento 2.3 - cerrado: el vocoder no gana
+
+> Nombre: esto es el experimento 2.3 (calidad del estirado de la fase 2). La
+> fase 3 del motor son los biquads del EQ y el filtro, y no se ha tocado.
 
 Escucha del kit (10 clips, mismo nivel) por el usuario:
 
@@ -496,9 +500,30 @@ Escucha del kit (10 clips, mismo nivel) por el usuario:
 
 Sumado a la medida (WSOLA dentro de 0,4 dB del original; vocoder 0,9-1,6 dB
 de media y hasta 9 dB en un tercio de octava), no hay motivo para portar el
-vocoder a Java. Fase 3 cerrada con la medida y la escucha delante. El ruido de
-empalme del WSOLA se queda como limite conocido de la tecnica; no se persigue
-mas. El prototipo `tools/pv_probe.py` se queda como referencia, sin entrar en
-la app.
+vocoder a Java. Experimento 2.3 cerrado con la medida y la escucha delante. El
+ruido de empalme del WSOLA se queda como limite conocido de la tecnica; no se
+persigue mas. El prototipo `tools/pv_probe.py` se queda como referencia, sin
+entrar en la app.
+
+### Documentacion: roadmap unico y aclaracion de fases
+
+Se mezclaban tres numeraciones de fase (motor 0-4, `PLAN_AUTOMIX` 1-6 y las
+fases de UI del README), y eso hizo que el cierre del vocoder se anotara como
+"fase 3" cuando la fase 3 del plan son los biquads del EQ.
+
+- Nuevo `replica/ROADMAP.md`: unica fuente de verdad del estado del motor, que
+  falta por fase, que prueba cada una y el orden propuesto.
+- El cierre del vocoder pasa a llamarse **experimento 2.3** en este archivo; la
+  fase 3 (biquads) queda como pendiente y es lo siguiente.
+- BUG-18: en modo motor el EQ, el filtro y el reverb no hacen nada, porque los
+  `AudioEffect` cuelgan de la sesion del `MediaPlayer`. Es el motivo para hacer
+  la fase 3 ya.
+- BUG-19 (no es bug): los 3,0 dB de menos en la grabacion son la curva de
+  energia constante del crossfader en el centro (`cos 45 = 0,7071`), no el
+  remuestreo.
+- `pending-features.md`: corregido que audio focus y wake lock ya existen
+  (`AudioSession`) y anotado el EQ muerto en modo motor.
+- `AGENTS.md` apunta al roadmap para que ningun agente vuelva a inventarse la
+  numeracion.
 
 

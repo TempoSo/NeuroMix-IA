@@ -4,6 +4,7 @@ Estado honesto: qué ajuste tiene función real y qué ajuste solo guarda su val
 Los que solo guardan **no crashean**, pero tampoco hacen nada.
 
 Referencia completa de qué hace cada uno en djay: `replica/COMPARATIVA_DJAY.md`.
+Estado de las fases del motor: `replica/ROADMAP.md`.
 
 ---
 
@@ -16,8 +17,8 @@ Referencia completa de qué hace cada uno en djay: `replica/COMPARATIVA_DJAY.md`
 | `gen_play_delay` | Retraso de reproducción |
 | `gen_pause_delay` | Retraso de pausa |
 | `snd_line_curve` | Linefader curva |
-| `snd_eq` | Tipo de ecualizador (parcial: no hay kill real) |
-| `snd_filter` | Resonancia del filtro |
+| `snd_eq` | Tipo de ecualizador (parcial: no hay kill real; en modo motor no actúa, BUG-18) |
+| `snd_filter` | Resonancia del filtro (en modo motor no actúa, BUG-18) |
 | `snd_fx_route` | Ruta FX (guardado; los FX de Android no son pre/post) |
 | `snd_autogain` | Gain Automático |
 | `snd_limiter` | Limitador (es un clamp a 0.9, no un limitador real) |
@@ -102,8 +103,8 @@ P0/P1/P2 de `replica/COMPARATIVA_DJAY.md`.
 - **Borrar canción de la biblioteca**
 - **Filtros y orden por BPM / tonalidad** (los datos ya se calculan, falta la UI)
 - **Match armónico** por rueda de quintas
-- **Audio focus, wake lock e interrupciones**
-- **Cadena de FX propia** (hoy son 3 toggles de sistema)
+- **Fabrica de FX propia** (hoy son 3 toggles de sistema que en modo motor no
+  actúan, BUG-18; los biquads son la fase 3 del motor)
 - **MIDI learn y perfiles**
 - **Tema claro y multi-idioma**
 

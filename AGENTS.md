@@ -3,6 +3,7 @@
 ## Proyecto
 - Clon clean-room de djay (com.algoriddim.djay_free). Solo replicamos comportamiento/aspecto observable.
 - Java puro + Android Views programáticas. SIN Gradle, Compose, Kotlin.
+- Estado de las fases y qué toca después: `replica/ROADMAP.md` (única fuente de verdad). Si algo cambia de estado, se actualiza ahí primero.
 - Compilación: `.\build.ps1` (limpio) y `.\build.ps1 -WithMotors -OutName neuromix-ia-motores`.
 - Suite: `.\e2e\run_all.ps1` (22+31 tests, paridad 100/100).
 

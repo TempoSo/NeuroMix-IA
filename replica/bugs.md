@@ -468,3 +468,42 @@ Pairs of numbers (medidos con el mismo test):
   (es la ganancia del deck, no coloracion). La cache vieja se regenera sola en
   la primera carga.
 
+## BUG-18 - En modo motor, el EQ, el filtro y el reverb no hacen nada
+
+- **Sintoma:** con el motor propio encendido (viene ON desde la 1.1), mover los
+  tres mandos de EQ, el filtro o el reverb no cambia el sonido. No suenan mal:
+  no suenan.
+- **Causa:** `DeckView.applyFx()` crea `Equalizer`, `BassBoost` y
+  `PresetReverb` sobre `player.getAudioSessionId()`. Con el motor, el
+  `MediaPlayer` se pone en pausa y el audio sale del `AudioTrack` de
+  `MixEngine`; los `AudioEffect` de la sesion del `MediaPlayer` ya no procesan
+  nada. Los tres botones solo funcionan cuando el deck ha caido al
+  `MediaPlayer` como plan B.
+- **No es un fallo de la 1.4:** viene desde la fase 1, pero no se noto porque
+  los decks seguian usando el `MediaPlayer` cuando el motor fallaba.
+- **Arreglo:** fase 3 del motor (`replica/ROADMAP.md`): biquads propios dentro
+  de `PcmTrack.render`, EQ de 3 bandas en cascada, filtro LP/HP y un reverb
+  corto de Schroeder. Los `AudioEffect` de sistema se quedan solo para el
+  camino del `MediaPlayer`.
+- **Estado:** abierto. Sin verificar en dispositivo (es un "no hace nada", se
+  comprueba moviendo el mando con una pista sonando).
+
+## BUG-19 - La app suena 3,0 dB por debajo del original (no es un bug)
+
+- **Sintoma:** comparando la grabacion con el MP3, el nivel constante es 3,0 dB
+  mas bajo en todo el tema.
+- **Causa:** la curva del crossfader por defecto es de **energia constante**
+  (`MixMath.crossGain`, caso 0): con el crossfader en el centro, cada deck
+  recibe `cos(45°) = 0,7071`, o sea -3,01 dB. Es lo correcto: cuando suenan los
+  dos decks, 0,7071 + 0,7071 suman 1,0 en potencia y no hay un salto de +3 dB al
+  cruzar.
+- **Por que no se "arregla":** subir el nivel en el centro rompe la curva (dos
+  decks sumarian de mas y el `softClip` empezaria a comprimir), y compensar solo
+  cuando el otro deck esta callado mete un salto de nivel en cuanto entra.
+- **Como comprobarlo:** con el crossfader a tope hacia el deck que suena, la
+  ganancia es 1,0 y el nivel coincide con el original. Si aun asi faltara nivel,
+  entonces si seria otra cosa.
+- **Estado:** no es un bug, es la curva. Se cambia con Ajustes → Crossfader
+  (Lineal da 0 dB en el centro, a costa del bache al mezclar).
+
+
