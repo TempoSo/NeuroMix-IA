@@ -17,13 +17,18 @@ $sources = @(
     (Join-Path $root "stubs\android\os\Handler.java"),
     (Join-Path $root "stubs\android\util\Log.java"),
     (Join-Path $repo "src\com\neuromix\ai\AutomixController.java"),
-    (Join-Path $root "AutomixLogicTest.java")
+    (Join-Path $repo "src\com\neuromix\ai\MidiBleCodec.java"),
+    (Join-Path $root "AutomixLogicTest.java"),
+    (Join-Path $root "MidiBleCodecTest.java")
 )
 & javac -encoding UTF-8 -d $out $sources
 if ($LASTEXITCODE -ne 0) { throw "javac e2e fallo" }
 
 & java -cp $out com.neuromix.ai.AutomixLogicTest
 if ($LASTEXITCODE -ne 0) { throw "AutomixLogicTest fallo" }
+
+& java -cp $out com.neuromix.ai.MidiBleCodecTest
+if ($LASTEXITCODE -ne 0) { throw "MidiBleCodecTest fallo" }
 
 & python (Join-Path $root "contract_checks.py")
 if ($LASTEXITCODE -ne 0) { throw "contract_checks fallo" }

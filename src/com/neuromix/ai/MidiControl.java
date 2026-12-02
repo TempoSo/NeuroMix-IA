@@ -166,32 +166,41 @@ final class MidiControl {
 
     private final MidiReceiver receiver = new MidiReceiver() {
         public void onSend(byte[] msg, int offset, int count, long timestamp) {
-            int i = offset;
-            int end = offset + count;
-            int running = 0;
-            while (i < end) {
-                int first = msg[i++] & 0xFF;
-                if (first >= 0xF0) {
-                    if (first == 0xF8 || first == 0xFE || first == 0xFF) {
-                        running = 0; // realtime: un solo byte
-                        continue;
-                    }
-                    break; // SysEx / system common: se ignora
-                }
-                if (first < 0x80) {
-                    if (running == 0 || i >= end) break;
-                    dispatch(running, first, msg[i++] & 0xFF);
-                    continue;
-                }
-                running = first;
-                if (i + 1 < end) {
-                    int d1 = msg[i++] & 0xFF;
-                    int d2 = msg[i++] & 0xFF;
-                    dispatch(running, d1, d2);
-                }
-            }
+            process(msg, offset, count);
         }
     };
+
+    /**
+     * Interpreta un flujo MIDI 1.0 y lo reparte entre notas y CC.
+     * Se usa tanto para USB/BLE del sistema como para los paquetes BLE MIDI
+     * del adaptador propio ({@link MidiBle}), que ya llegan sin timestamps.
+     */
+    void process(byte[] msg, int offset, int count) {
+        int i = offset;
+        int end = offset + count;
+        int running = 0;
+        while (i < end) {
+            int first = msg[i++] & 0xFF;
+            if (first >= 0xF0) {
+                if (first == 0xF8 || first == 0xFE || first == 0xFF) {
+                    running = 0; // realtime: un solo byte
+                    continue;
+                }
+                break; // SysEx / system common: se ignora
+            }
+            if (first < 0x80) {
+                if (running == 0 || i >= end) break;
+                dispatch(running, first, msg[i++] & 0xFF);
+                continue;
+            }
+            running = first;
+            if (i + 1 < end) {
+                int d1 = msg[i++] & 0xFF;
+                int d2 = msg[i++] & 0xFF;
+                dispatch(running, d1, d2);
+            }
+        }
+    }
 
     private void dispatch(int status, int d1, int d2) {
         int kind = status & 0xF0;

@@ -280,6 +280,10 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
 
     private Button midiBtn;
 
+    private Button midiBleBtn;
+
+    private Button midiBleConnectBtn;
+
     private int settingsSection = 0;
 
     private Button[] settingsTabButtons = new Button[6];
@@ -344,9 +348,17 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
 
     private MidiControl midi;
 
+    private MidiBle midiBle;
+
     private boolean recording;
 
     private AudioSession audioSession;
+
+    private AudioRoute audioRoute;
+
+    private UsbAudio usbAudio;
+
+    private TextView audioRouteStatus;
 
     private boolean mixdownActive;
 
@@ -434,7 +446,39 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
 
         AudioRelay.session = audioSession;
 
+        audioRoute = new AudioRoute(this, handler, new AudioRoute.Host() {
+
+            public void onRouteChanged(String summary, boolean newDevice) {
+
+                refreshAudioRouteUi();
+
+                if (newDevice) toast("Nueva salida de audio: " + summary);
+
+            }
+
+        });
+
+        usbAudio = new UsbAudio(this, new UsbAudio.Host() {
+
+            public void onUsbChanged(String summary, boolean newAudioInterface) {
+
+                refreshAudioRouteUi();
+
+                toast(newAudioInterface
+                        ? "Interfaz de audio USB conectada: " + summary
+                        : "USB: " + summary);
+
+            }
+
+        });
+
+        audioRoute.start();
+
+        usbAudio.start();
+
         midi = new MidiControl(this, handler, this);
+
+        midiBle = new MidiBle(this, handler, midi);
 
         library = Library.load(this);
 
@@ -1908,6 +1952,16 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
 
         tools.addView(spacerWidth(dp(4)));
 
+        Button phone = action("MÓVIL", new View.OnClickListener() {
+
+            public void onClick(View v) { scanPhoneLibrary(); }
+
+        });
+
+        tools.addView(phone);
+
+        tools.addView(spacerWidth(dp(4)));
+
 
 
         sortBtn = action("ORDEN: " + library.sortName(), new View.OnClickListener() {
@@ -2572,6 +2626,59 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
 
     }
 
+
+
+    /** Lee la música del teléfono con MediaStore (lo que hace djay al abrir la biblioteca). */
+    private void scanPhoneLibrary() {
+
+        if (!PhoneLibrary.hasPermission(this)) {
+
+            status("Permiso necesario para leer la música del móvil");
+
+            requestPermissions(PhoneLibrary.permissions(), PhoneLibrary.REQ_AUDIO);
+
+            return;
+
+        }
+
+        status("Leyendo la biblioteca del móvil…");
+
+        new Thread(new Runnable() {
+
+            public void run() {
+
+                final List<Track> found = PhoneLibrary.scan(MainActivity.this);
+
+                handler.post(new Runnable() {
+
+                    public void run() {
+
+                        int added = library.addAll(found);
+
+                        library.save(MainActivity.this);
+
+                        refreshLibrary();
+
+                        if (found.isEmpty()) {
+
+                            toast("No hay música en el almacenamiento del móvil");
+
+                        } else {
+
+                            toast(added + " nuevas de " + found.size()
+                                    + " canciones del móvil");
+
+                        }
+
+                    }
+
+                });
+
+            }
+
+        }).start();
+
+    }
 
 
     private void setLibraryFilter(int filter) {
@@ -3531,6 +3638,29 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
 
 
 
+        // Salida activa y dispositivos USB: lo que djay muestra en Sonido.
+
+        audioRouteStatus = text("SALIDA: leyendo…", palette.text, 12);
+
+        s.addView(audioRouteStatus);
+
+        s.addView(paragraph("Los cambios de salida (auriculares, Bluetooth, USB) "
+                + "se detectan solos y se avisan en pantalla.", palette.muted, 10));
+
+        s.addView(action("ACTUALIZAR SALIDA", new View.OnClickListener() {
+
+            public void onClick(View v) {
+
+                if (audioRoute != null) audioRoute.refresh(false, false);
+
+                refreshAudioRouteUi();
+
+            }
+
+        }));
+
+
+
         final Button xfadeCurveBtn = settingsOption(s, "Crossfader curva",
 
                 new String[]{"Estándar", "Lineal", "Energía constante", "Inmerso", "Corte"},
@@ -4360,17 +4490,40 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
 
         s.addView(midiBtn);
 
-        s.addView(action("CONECTAR CONTROLADOR BLUETOOTH...", new View.OnClickListener() {
+        midiBleBtn = action("BLE BUSCAR", new View.OnClickListener() {
 
             public void onClick(View v) {
 
-                midi.connect();
+                if (midiBle == null) return;
+
+                if (midiBle.isConnected()) midiBle.disconnect();
+                else midiBle.scan(MainActivity.this);
 
                 refreshMidiUi();
 
             }
 
-        }));
+        });
+
+        s.addView(midiBleBtn);
+
+        midiBleConnectBtn = action("BLE CONECTAR", new View.OnClickListener() {
+
+            public void onClick(View v) {
+
+                if (midiBle == null) return;
+
+                midiBle.connectFirst();
+
+                refreshMidiUi();
+
+            }
+
+        });
+
+        midiBleConnectBtn.setEnabled(false);
+
+        s.addView(midiBleConnectBtn);
 
         s.addView(action("MIDI MAPA", new View.OnClickListener() {
 
@@ -4391,6 +4544,10 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
         s.addView(paragraph("Control MIDI genérico (USB/Bluetooth). Sin dispositivo, "
 
                 + "la app sigue funcionando con la pantalla táctil.", palette.muted, 10));
+
+        s.addView(paragraph("BLE busca el servicio MIDI estándar (03B80E5A). "
+                + "Android 10 o superior ya conecta BLE MIDI por el sistema: "
+                + "prueba primero MIDI CONECTAR.", palette.muted, 10));
 
         return s;
 
@@ -4557,13 +4714,60 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
 
 
 
+    /** Pinta la salida de audio y los dispositivos USB en el panel de Sonido. */
+    private void refreshAudioRouteUi() {
+
+        if (audioRouteStatus == null) return;
+
+        String route = audioRoute == null ? "—" : audioRoute.detail();
+
+        String usb = usbAudio == null ? "—" : usbAudio.summary();
+
+        audioRouteStatus.setText("SALIDA: " + route + "\nUSB: " + usb);
+
+    }
+
+
     private void refreshMidiUi() {
 
-        if (midiBtn == null || midi == null) return;
+        if (midi == null) return;
 
-        midiBtn.setText(midi.isConnected() ? "MIDI DESCONECTAR" : "MIDI CONECTAR");
+        if (midiBtn != null) {
 
-        highlight(midiBtn, midi.isConnected());
+            midiBtn.setText(midi.isConnected() ? "MIDI DESCONECTAR" : "MIDI CONECTAR");
+
+            highlight(midiBtn, midi.isConnected());
+
+        }
+
+        if (midiBleBtn != null && midiBle != null) {
+
+            if (midiBle.isConnected()) midiBleBtn.setText("BLE DESCONECTAR");
+
+            else midiBleBtn.setText(midiBle.isScanning() ? "BLE BUSCANDO…" : "BLE BUSCAR");
+
+            highlight(midiBleBtn, midiBle.isConnected());
+
+        }
+
+        if (midiBleConnectBtn != null && midiBle != null) {
+
+            boolean ready = !midiBle.devices().isEmpty();
+
+            midiBleConnectBtn.setEnabled(ready);
+
+            midiBleConnectBtn.setText(ready
+                    ? "BLE CONECTAR (" + midiBle.devices().get(0) + ")"
+                    : "BLE CONECTAR");
+
+        }
+
+        if (midiStatus != null && midiBle != null && midiBle.state().length() > 0) {
+
+            midiStatus.setText((midi.isConnected() ? "MIDI USB: conectado · " : "MIDI USB: —  ·  ")
+                    + "BLE: " + midiBle.state());
+
+        }
 
     }
 
@@ -5571,6 +5775,38 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
 
         }
 
+        if (requestCode == MidiBle.REQ_BLE && midiBle != null) {
+
+            if (grantResults.length > 0
+                    && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+
+                midiBle.scan(this);
+
+            } else {
+
+                toast("Sin permiso Bluetooth no se puede buscar la controladora");
+
+            }
+
+            refreshMidiUi();
+
+        }
+
+        if (requestCode == PhoneLibrary.REQ_AUDIO) {
+
+            if (grantResults.length > 0
+                    && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+
+                scanPhoneLibrary();
+
+            } else {
+
+                toast("Sin permiso de audio no se puede leer el móvil");
+
+            }
+
+        }
+
     }
 
 
@@ -5618,6 +5854,12 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
         }
 
         if (midi != null) midi.disconnect();
+
+        if (midiBle != null) midiBle.disconnect();
+
+        if (audioRoute != null) audioRoute.stop();
+
+        if (usbAudio != null) usbAudio.stop();
 
         if (deckA != null) deckA.release();
 

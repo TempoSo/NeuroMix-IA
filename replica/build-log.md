@@ -55,3 +55,24 @@
   features nuevas en `features.csv` (30 -> 34), paridad sigue 100/100.
 - `build.ps1`: `-WithMotors` sin `motors/` ya no rompe (BUG-09). Suite: 31/31 JVM,
   33/33 checks, paridad 100/100.
+
+- Huecos de "pegamento" cerrados con cuatro clases nuevas, cada una con su
+  equivalente en djay (ver `COMPARATIVA_DJAY.md` §8.9):
+  - `PhoneLibrary.java`: `MediaStore` con `READ_MEDIA_AUDIO` / `READ_EXTERNAL_STORAGE`.
+    Botón **MÓVIL** en BIBLIOTECA; `Library.addAll` evita duplicados por URI.
+  - `MidiBle.java`: escaneo del servicio `03B80E5A`, GATT, notificaciones en
+    `7772E5DB` y parser de timestamps BLE MIDI. Reutiliza el intérprete de
+    `MidiControl` (ahora `process()` es de paquete).
+  - `AudioRoute.java`: `AudioDeviceCallback` y nombres legibles de salida;
+    panel SONIDO con `ACTUALIZAR SALIDA` y aviso al conectar.
+  - `UsbAudio.java`: `ACTION_USB_DEVICE_ATTACHED/DETACHED` en runtime
+    (`RECEIVER_NOT_EXPORTED` desde API 33) y lectura de clases audio/HID/MIDI.
+- Manifest: `READ_MEDIA_AUDIO`, `READ_EXTERNAL_STORAGE` (≤32) y permisos
+  Bluetooth (`BLUETOOTH_SCAN`/`CONNECT` en 31+, `BLUETOOTH`/`ADMIN` y
+  `ACCESS_FINE_LOCATION` en ≤30).
+- `features.csv`: 34 -> **38** features, paridad 100/100, must 12/12.
+- Suite: 31/31 casos JVM del Automix + **16 casos nuevos** del traductor BLE
+  (`MidiBleCodecTest`, paquetes BLE reales construidos a mano), 33/33 checks,
+  paridad 100/100.
+- Sin verificar en dispositivo: no hay ADB conectado. MIDI BLE y USB solo se han
+  probado contra el compilador y el parser; falta hardware real.

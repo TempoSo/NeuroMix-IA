@@ -581,3 +581,30 @@ roadmap con esta frase exacta: *hace falta un `Service` con
 
 Con esto la matriz de paridad pasa de 30 a **34 features** y sigue en 100/100, con 12/12 de
 las obligatorias.
+
+### 8.9 Cierre de los huecos de "pegamento" (segunda tanda)
+
+La §8.6 listó seis cosas cerrables sin motor. Las cuatro primeras ya están y las cuatro son
+clases nuevas, cada una con su equivalente exacto en djay:
+
+| Antes (djay) | Ahora (NeuroMix) | Qué hace de verdad |
+|---|---|---|
+| `MediaLibrary` (490 líneas) | `PhoneLibrary.java` | Lee `MediaStore` con `READ_MEDIA_AUDIO` (Android 13+) o `READ_EXTERNAL_STORAGE` (≤12). Filtra avisos y tonos de menos de 20 s, rellena título y artista, y el botón **MÓVIL** de la biblioteca los añade a la cola sin duplicar URIs |
+| `MidiBluetoothManager` (475 líneas) | `MidiBle.java` | Escanea el servicio MIDI BLE estándar (`03B80E5A-…`), conecta por GATT, activa notificaciones en `7772E5DB-…` y traduce los paquetes BLE con timestamps a MIDI 1.0, que entrega al mismo intérprete del MIDI USB |
+| `AudioDeviceHandler` (128 líneas) | `AudioRoute.java` | `AudioDeviceCallback` sobre `AudioManager`: enseña la salida activa con nombre legible (altavoz, auriculares, Bluetooth, USB, HDMI, dock) y avisa al conectar una nueva |
+| `UsbConnectionManager` (280 líneas) | `UsbAudio.java` | `ACTION_USB_DEVICE_ATTACHED/DETACHED` en runtime y lectura de descriptores: lista los dispositivos y marca las clases audio, HID y MIDI |
+
+#### Lo que se hizo igual, aproximado o no se hizo
+
+| Pieza | Estado | Detalle |
+|---|---|---|
+| Escaneo de la biblioteca del móvil | **igual** en función | Misma fuente (`MediaStore`), mismo filtro de pistas. Se diferencia en que djay lee además álbum, carátula y agrupa por artista/álbum; aquí el `Track` solo guarda título y artista |
+| Carátulas del sistema | **no** | djay las copia a caché (`MediaItem`). NeuroMix no muestra carátulas en la lista, así que no se ha añadido la caché |
+| MIDI BLE | **igual** en protocolo | Mismo servicio y misma característica del estándar. El traductor de timestamps vive en `MidiBleCodec`, separado de Android para poder probarlo: 16 casos en la suite de la JVM con paquetes BLE construidos a mano. Falta probarlo con hardware |
+| Rutas de audio | **aproximado** | djay avisa al motor para que reabra la salida. Aquí no hay motor que reabrir: se detecta, se muestra y se avisa. Elegir salida concreta (`MediaPlayer.setPreferredDevice`) queda como P1 |
+| USB | **aproximado** | djay reclama la interfaz y habla con ella (`usbAudioInterfaceChange`). Aquí solo se leen descriptores públicos: sin permiso USB, sin abrir el dispositivo. El MIDI USB sigue entrando por la API de MIDI de Android, que es la vía correcta |
+| Receivers de USB y BLE | **mejor** | Registrados en runtime con `RECEIVER_NOT_EXPORTED` desde API 33, en vez de declarados en el manifest |
+
+Con esto la matriz pasa de 34 a **38 features** y sigue en 100/100, con 12/12 obligatorias.
+Lo que sigue sin cerrarse es exactamente lo de la §8.7: reloj de audio, loops de muestra
+exacta, stems, DVS y efectos por muestra. Eso ya no es pegamento: es motor.
