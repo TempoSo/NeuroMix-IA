@@ -190,3 +190,63 @@ ligero arrastre, y al mover el fader rapido se notaba "goma elastica".
   `neuromix-fuentes.zip`).
 - **Pendiente:** confirmacion de oido en el movil con el APK de release y, si
   hace falta, analisis del audio grabado por el usuario.
+
+## Fase 2.2 - Rizado a la frecuencia de hop (medido con musica real)
+
+Tercera escucha, con la grabacion de pantalla del usuario (186,8 s, dos pistas
+de 160 kbps, tramos de 0 % a +-20 %). El key lock aguanta: el croma de cada
+tramo correlaciona 0,92-0,99 con su propio tramo a 0 %, con giro de 0
+semitonos, ni un clic y ni un corte. La aspereza que quedaba a +-20 % no era
+desafinado: era un rizado.
+
+- Se paso una pista real (60 s de musica instrumental densa, decodificada a
+  PCM) por el motor fuera del movil: `tools/RealMusicProbe.java` renderiza a
+  1,0x, 0,8x, 0,75x, 1,2x, 1,25x y 1,25x con key lock apagado (esta ultima como
+  control: tiene que marcar +386 cents de desafinado, y los marca).
+- `tools/audio_compare.py` midio desafinado global, desviacion por tercios de
+  octava, brillo, ataques, rizado y clics. Ahi salio el pico: **9 a 16 dB en
+  57,4 Hz**, que es 44100/768, la frecuencia de hop del WSOLA. En el original
+  ese pico no existe (-1,6 dB).
+- Causa: con solape del 50 % la ventana de Hann suma 1 en amplitud, pero su
+  suma de cuadrados oscila entre 0,5 y 1 dentro de cada hop. El contenido que no
+  se puede alinear (platos, colas, ruido) se modula al ritmo del hop. Con un
+  tono de 8 armonicos el rizado era de 84 dB; con ruido blanco, 31 dB.
+- Fix: solape del 75 % (ventana 1536, hop 384, ganancia de solape 0,5). Cuatro
+  ventanas solapadas dan suma de cuadrados constante. Hubo que arrastrar
+  `WINDOW - HOP` frames en el acumulador en vez de uno (el error cortaba el
+  solape y metia fuga de -10 dB).
+- En un ataque se sigue buscando la forma, pero con 12 veces mas penalizacion
+  por alejarse de la posicion nominal: sin busqueda los golpes variaban 1,5-3,4
+  dB; con busqueda libre, el golpe saltaba de ventana (arrastre). Asi quedan en
+  1,04 / 0,87 dB de dispersion.
+
+| Medida (JVM, `StretchQualityTest`) | Fase 2.1 | Fase 2.2 |
+|---|---|---|
+| Fuga fuera de banda, 1,3x | -40,0 dB | -40,3 dB |
+| Fuga fuera de banda, 0,8x | -41,8 dB | -42,1 dB |
+| Intermodulacion 440+660, 1,3x | -38,8 dB | -39,8 dB |
+| Desvio armonico, 0,8x | 0,01 dB rms | 0,01 dB rms |
+| Dispersion de golpes, 1,3x | 0,21 dB | 1,04 dB |
+| Dispersion de golpes, 0,8x | 2,28 dB | 0,87 dB |
+
+| Musica real (60 s, `RealMusicProbe` + `audio_compare`) | 1,0x | 0,8x | 0,75x | 1,2x | 1,25x |
+|---|---|---|---|---|---|
+| Desafinado | 0 cents | 0 | 0 | 0 | 0 |
+| Desviacion espectral | 0,00 dB | 0,68 | 0,90 | 0,44 | 0,55 |
+| Brillo (>4 kHz vs 0,5-4 kHz) | -42,1 dB | -42,5 | -42,5 | -42,6 | -42,7 |
+| Contraste de ataques | 1,78 | 1,91 | 1,88 | 1,83 | 1,81 |
+| Rizado en la frecuencia de hop | -1,6 dB | -0,9 | -7,6 | -7,6 | -0,7 |
+| Clics | 0 | 0 | 0 | 1 | 1 |
+| Nivel | -20,3 dB | -20,6 | -20,7 | -20,6 | -20,6 |
+
+- Rizado a la frecuencia de hop en señales de laboratorio: tono de 8 armonicos
+  a 1,25x, de 84,3 a 10,2 dB; ruido blanco a 1,25x, de 31,1 a 1,6 dB.
+- Coste: 1,7-1,9 % de un nucleo en escritorio (antes 0,9 %); 60 s de audio a
+  0,8x tardan 1,1 s. Sigue de sobra para el movil.
+- Herramientas nuevas (fuera de la suite): `tools/RealMusicProbe.java`,
+  `tools/audio_compare.py`, `tools/audio_probe.py`.
+- Publicado en gofile (HTTP 200): https://gofile.io/d/jEdx1IOD
+  (`neuromix-ia-release.apk` md5 87b30d05..., `neuromix-ia-motores-release.apk`
+  md5 99dcf680... y `neuromix-fuentes.zip` md5 1d33bf19...).
+- **Pendiente:** escucha en el movil. Sin ADB no se puede instalar ni mirar el
+  logcat; hasta que el usuario vuelva a casa esto esta medido, no escuchado.

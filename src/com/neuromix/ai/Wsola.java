@@ -14,8 +14,9 @@ import java.util.Arrays;
  *
  * Idea:
  *  - La salida se construye con ventanas Hann de {@link #WINDOW} frames que
- *    avanzan siempre {@link #HOP} frames: la suma de Hann con solape del 50 %
- *    vale exactamente 1, asi que no hay que normalizar nada.
+ *    avanzan siempre {@link #HOP} frames con solape del 75 %: la suma de las
+ *    cuatro ventanas vale 2 y su suma de cuadrados es constante, que es lo que
+ *    evita modular el contenido no alineable (ver {@link #HOP}).
  *  - La lectura de la fuente avanza {@code HOP * step} por ventana: con
  *    step = 1 se lee al mismo ritmo y la senal sale intacta; con step = 2 se
  *    consumen el doble de muestras por segundo y la pista dura la mitad, sin
@@ -31,21 +32,38 @@ import java.util.Arrays;
  *    era el timbre metalico. Ahora se compara sobre 2048 muestras (46 ms) en
  *    dos pasadas: una gruesa que recorre todo el margen y una fina que afina
  *    al frame.
- *  - En un ataque no se busca: se usa la posicion nominal. Buscar durante el
- *    transitorio desplaza el golpe de un frame a otro, y eso se oye como un
- *    arrastre con clics.
+ *  - En un ataque se busca, pero con doce veces mas penalizacion por alejarse
+ *    de la posicion nominal: prohibir la busqueda dejaba los golpes entre 1,5 y
+ *    3,4 dB de dispersion, y dejarla libre hacia que el golpe saltara de una
+ *    ventana a otra (arrastre).
  *  - Entre dos candidatos igual de parecidos se prefiere el mas cercano a la
  *    posicion nominal, para no estirar el tiempo a base de saltos.
+ *  - Con solape del 50 % la ventana de Hann suma 1 en amplitud pero su suma de
+ *    cuadrados oscila a lo largo del hop: eso modula el contenido que no se
+ *    puede alinear (platos, voces susurradas, ruido) a 57 Hz y suena metalico.
+ *    Con cuatro ventanas solapadas desaparece (medido: 53 dB menos de rizado a
+ *    la frecuencia de hop).
  *
  * Todo en coma flotante y sin dependencias de Android para poder probarlo en la
  * JVM con {@code e2e\TimeStretchTest} y {@code e2e\StretchQualityTest}.
  */
 final class Wsola {
 
-    /** Frames de salida por ventana. 768 a 44,1 kHz son 17 ms. */
-    static final int HOP = 768;
-    /** Longitud de la ventana (dos hops, solape del 50 %). 35 ms. */
-    static final int WINDOW = HOP * 2;
+    /** Longitud de la ventana. 1536 frames a 44,1 kHz son 35 ms. */
+    static final int WINDOW = 1536;
+    /**
+     * Frames de salida por ventana: solape del 75 %, no del 50 %.
+     *
+     * Con solape del 50 % la ventana de Hann suma 1 en amplitud pero su suma de
+     * cuadrados oscila entre 0,5 y 1 a lo largo del hop. Para el contenido que
+     * no se puede alinear (voces susurradas, platos, ruido) eso es una
+     * modulacion de amplitud del 30 % a la frecuencia de hop: el timbre
+     * metalico que se oia. Con cuatro ventanas solapadas la suma de cuadrados
+     * es constante y la de amplitudes vale 2 (se compensa con OVERLAP_GAIN).
+     */
+    static final int HOP = WINDOW / 4;
+    /** Compensa la suma de cuatro ventanas de Hann (vale 2). */
+    private static final float OVERLAP_GAIN = 0.5f;
     /** Desplazamiento maximo que se prueba al buscar la fase, en frames (+-8,7 ms). */
     private static final int MAX_SHIFT = 384;
     /** Paso de la busqueda gruesa, en frames. */
@@ -86,7 +104,8 @@ final class Wsola {
         this.src = src;
         this.frames = frames;
         for (int i = 0; i < WINDOW; i++) {
-            win[i] = (float) (0.5 - 0.5 * Math.cos(2.0 * Math.PI * i / WINDOW));
+            win[i] = (float) (0.5 - 0.5 * Math.cos(2.0 * Math.PI * i / WINDOW))
+                    * OVERLAP_GAIN;
         }
     }
 
@@ -132,7 +151,7 @@ final class Wsola {
         long nominal = Math.round(pos);
         // A tempo 1.0 la posicion nominal ya es la continuacion natural: no
         // hace falta buscar y el bloque sale identico a la fuente.
-        long start = nominal + (Math.abs(step - 1.0) < 5e-4 ? 0 : shift(nominal));
+        long start = nominal + (Math.abs(step - 1.0) < 5e-4 ? 0 : shift(nominal, step));
 
         for (int i = 0; i < WINDOW; i++) {
             long f = start + i;
@@ -150,8 +169,11 @@ final class Wsola {
 
         // El primer hop ya esta completo: se entrega y se desplaza el acumulador.
         System.arraycopy(ola, 0, ready, 0, HOP * 2);
-        System.arraycopy(ola, HOP * 2, ola, 0, HOP * 2);
-        Arrays.fill(ola, HOP * 2, WINDOW * 2, 0f);
+        // Quedan WINDOW - HOP frames de solape pendientes: se desplazan y se
+        // limpia la cola. Con solape del 50 % era un solo hop; con el 75 % son
+        // tres, y dejar solo uno cortaba el solape (huecos y fuga).
+        System.arraycopy(ola, HOP * 2, ola, 0, (WINDOW - HOP) * 2);
+        Arrays.fill(ola, (WINDOW - HOP) * 2, WINDOW * 2, 0f);
         readyPos = 0;
         readyLen = HOP;
 
@@ -167,25 +189,18 @@ final class Wsola {
      * anterior. Se compara el candidato con la continuacion natural de la
      * ventana previa, que empieza en {@code prevStart + HOP}.
      */
-    private int shift(long nominal) {
+    private int shift(long nominal, double step) {
         long ref = prevStart + HOP;
         if (ref < 0 || ref + WINDOW > frames) return 0;
 
-        // Ataque: no se busca la forma (desplazar el golpe de un frame a otro
-        // se oye como arrastre), pero si se coloca en la primera mitad de la
-        // ventana. Al comprimir, el hop de lectura es menor que el de sintesis
-        // y las dos ventanas solapadas contienen el ataque: se suman con 3,6 ms
-        // de desfase y se cancela (medido: los golpes variaban 18 dB y algunos
-        // desaparecian). En la primera mitad la ventana siguiente ya no lo
-        // contiene, y el golpe sale una sola vez.
+        // Ataque: se sigue buscando la forma (prohibirlo dejaba los golpes
+        // desparejos, 1,5-3,4 dB de dispersion), pero se penaliza doce veces
+        // mas alejarse de la posicion nominal. Asi el golpe encaja con la
+        // ventana anterior sin saltar de una ventana a otra, que es el
+        // "arrastre" que se oia al comprimir.
         double refRms = rms(ref, HOP);
-        if (refRms > prevRms * TRANSIENT_RATIO && refRms > 0.01) {
-            long peak = peakAt(ref, HOP);
-            long delta = (peak - HOP / 2) - nominal;
-            if (delta > MAX_SHIFT) delta = MAX_SHIFT;
-            if (delta < -MAX_SHIFT) delta = -MAX_SHIFT;
-            return (int) delta;
-        }
+        boolean attack = refRms > prevRms * TRANSIENT_RATIO && refRms > 0.01;
+        double bias = attack ? SHIFT_BIAS * 12 : SHIFT_BIAS;
 
         long lo = Math.max(0, nominal - MAX_SHIFT);
         long hi = Math.min(frames - WINDOW, nominal + MAX_SHIFT);
@@ -197,7 +212,7 @@ final class Wsola {
         double bestCost = Double.MAX_VALUE;
         for (long cand = lo; cand <= hi; cand += COARSE_STEP) {
             double cost = sad(cand, ref, COARSE_POINTS, COARSE_STRIDE)
-                    + Math.abs(cand - nominal) * SHIFT_BIAS;
+                    + Math.abs(cand - nominal) * bias;
             if (cost < bestCost) {
                 bestCost = cost;
                 bestDelta = (int) (cand - nominal);
@@ -212,7 +227,7 @@ final class Wsola {
         long to = Math.min(hi, center + COARSE_STEP);
         for (long cand = from; cand <= to; cand++) {
             double cost = sad(cand, ref, FINE_POINTS, 1)
-                    + Math.abs(cand - nominal) * SHIFT_BIAS;
+                    + Math.abs(cand - nominal) * bias;
             if (cost < fineCost) {
                 fineCost = cost;
                 fineDelta = (int) (cand - nominal);

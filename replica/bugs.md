@@ -286,12 +286,14 @@ final, en âA comprobarâ.
      3,6 ms de desfase: unos golpes sonaban y otros se cancelaban (18 dB de
      dispersion, medido).
 - **Fix final en `Wsola`:**
-  1. Ventana de 1536 frames (35 ms), hop de sintesis fijo de 768.
+  1. Ventana de 1536 frames (35 ms), con hop de sintesis de 384 (solape del
+     75 %, ver BUG-15).
   2. Busqueda en dos pasadas: gruesa cada 4 frames por todo el margen (+-384)
      comparando la ventana entera salteada de 8 en 8, y fina frame a frame.
-  3. En un ataque no se busca la forma, pero el golpe se coloca en la primera
-     mitad de la ventana: asi la ventana siguiente ya no lo contiene y sale una
-     sola vez, sin la copia desfasada que se cancelaba.
+  3. En un ataque se sigue buscando, pero con doce veces mas penalizacion por
+     alejarse de la posicion nominal: prohibir la busqueda dejaba los golpes
+     entre 1,5 y 3,4 dB de dispersion y dejarla libre hacia que el golpe saltara
+     de una ventana a otra (arrastre).
 - **En `PcmTrack`:** se quito la rampa de tempo que se habia puesto para el clic
   de BUG-12. Con el WSOLA realineando fase en cada ventana el salto no se oye,
   y la rampa era justo el efecto "goma elastica" al mover el fader rapido.
@@ -300,12 +302,16 @@ Pairs of numbers (medidos con el mismo test):
 
   | Medida | Fase 2 | Final |
   |---|---|---|
-  | Fuga fuera de banda, seno 440 a 1,3x | -31,9 dB | -40,0 dB |
-  | Fuga fuera de banda, seno 440 a 0,8x | -29,9 dB | -41,8 dB |
-  | Intermodulacion 440+660 a 1,3x | -32,9 dB | -38,8 dB |
+  | Fuga fuera de banda, seno 440 a 1,3x | -31,9 dB | -40,3 dB |
+  | Fuga fuera de banda, seno 440 a 0,8x | -29,9 dB | -42,1 dB |
+  | Intermodulacion 440+660 a 1,3x | -32,9 dB | -39,8 dB |
   | Desvio armonico (12 armonicos) a 0,8x | 0,47 dB rms | 0,01 dB rms |
-  | Dispersion entre golpes a 1,3x | 0,87 dB | 0,21 dB |
-  | Dispersion entre golpes a 0,8x | 18,2 dB (se cancelaban) | 2,28 dB |
+  | Dispersion entre golpes a 1,3x | 0,87 dB | 1,04 dB |
+  | Dispersion entre golpes a 0,8x | 18,2 dB (se cancelaban) | 0,87 dB |
+
+  (Los golpes a 1,3x pasaron de 0,21 a 1,04 dB al pasar al solape del 75 %, ver
+  BUG-15: con cuatro ventanas el golpe se reparte entre varias. Se acepta a
+  cambio de quitar el rizado, que era lo que se oia.)
 
 - **Coste:** 36 ms por 2,3 s de audio en escritorio (2 % de un nucleo), el
   triple que la fase 2. Sigue sobrado para un movil.
@@ -327,3 +333,44 @@ Pairs of numbers (medidos con el mismo test):
   declarar el tipo de servicio en primer plano que exige Android 14.
 - **Estado:** **pendiente.** Afecta solo a la grabacion interna; no toca al
   motor de audio.
+
+---
+
+## BUG-15 - El key lock dejaba un rizado metalico a la frecuencia de hop
+
+- **Severidad:** S2 (era la parte del timbre metalico que seguia oyendose a +-20 %
+  despues de BUG-13, sobre todo en pistas densas).
+- **Como se encontro:** el usuario grabo 3 minutos de la app moviendo el tempo
+  por tramos. `tools/audio_probe.py` descarto desafinado (croma 0,92-0,99 en
+  todos los tramos, giro de 0 semitonos), clics y cortes; pero al pasar musica
+  real por el motor en el PC (`tools/RealMusicProbe.java` +
+  `tools/audio_compare.py`) aparecio un pico de 9-16 dB justo en 57,4 Hz, que
+  son 44100/768: la frecuencia con la que el WSOLA coloca ventanas.
+- **Causa:** con ventanas Hann solapadas al 50 % la suma de amplitudes vale 1
+  pero la suma de cuadrados oscila entre 0,5 y 1 a lo largo del hop. El
+  contenido que no se puede alinear con la ventana anterior (platos, voces
+  susurradas, ruido de fondo, colas de reverb) se suma de forma incoherente y su
+  nivel sigue esa oscilacion: una modulacion de amplitud del 30 % a 57 Hz. Con
+  un tono puro de 8 armonicos el rizado medido era de 84 dB sobre el fondo; con
+  ruido blanco, 31 dB.
+- **Fix en `Wsola`:** solape del 75 % (ventana 1536, hop 384) mas ganancia de
+  solape 0,5 para compensar que cuatro Hann suman 2. Con cuatro ventanas
+  solapadas la suma de cuadrados es constante, asi que el contenido no
+  correlacionado ya no se modula. Hubo que corregir tambien el desplazamiento
+  del acumulador: al pasar de dos a cuatro ventanas hay que arrastrar
+  `WINDOW - HOP` frames de solape, no uno (dejarlo mal cortaba el solape y
+  metia fuga de -10 dB).
+- **Medido a la frecuencia de hop:** tono de 8 armonicos a 1,25x, de 84,3 a
+  10,2 dB; ruido blanco a 1,25x, de 31,1 a 1,6 dB. En musica real el pico queda
+  en -0,7 a -7,6 dB, igual o por debajo del original (-1,6 dB).
+- **Coste:** el doble de ventanas por segundo: 1,7-1,9 % de un nucleo en
+  escritorio (antes 0,9 %). 60 s de audio a 0,8x tardan 1,1 s.
+- **Lo que no arregla:** el material de origen a 160 kbps sigue teniendo sus
+  propios artefactos en los agudos, y a +20 % la perdida de agudos por el propio
+  MP3 se nota mas. Eso no lo puede devolver el motor.
+- **Test que lo cubre:** `e2e\StretchQualityTest` (fuga, intermodulacion,
+  armonicos y golpes, ahora con umbral de 1,5 dB de dispersion a 1,3x) y las
+  herramientas de medida con musica real, que no entran en la suite.
+- **Estado:** corregido y medido en JVM y en escritorio con musica real.
+  **Pendiente de confirmar de oido en el movil** (sin ADB hasta que el usuario
+  vuelva a casa).

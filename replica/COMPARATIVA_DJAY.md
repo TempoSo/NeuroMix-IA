@@ -670,9 +670,9 @@ WSOLA (Verhelst y Roelands, 1993) y sin una línea de terceros.
 
 | Pieza | Qué hace |
 |---|---|
-| `Wsola` | Ventanas Hann de 1024 frames con hop fijo de 512: la suma vale exactamente 1, así que no hay que normalizar. La lectura de la fuente avanza `hop × tempo`, y antes de colocar cada ventana se busca ±192 frames la posición que mejor encadena con la anterior (diferencia absoluta sobre 128 muestras, con poda temprana) |
+| `Wsola` | Ventanas Hann de 1536 frames (35 ms) con hop fijo de 384 (solape del 75 %): cuatro ventanas suman 2 en amplitud (se compensa con 0,5) y su suma de cuadrados es constante, que es lo que evita modular el contenido no alineable. La lectura de la fuente avanza `hop × tempo`, y antes de colocar cada ventana se busca ±384 frames la posición que mejor encadena con la anterior: pasada gruesa cada 4 frames sobre la ventana entera y refinada al frame. En un ataque la penalización por alejarse de la posición nominal se multiplica por 12 |
 | `PcmTrack.setKeyLock` | Conmuta el estirado en caliente desde el hilo principal; el reseteo lo hace el hilo de audio |
-| `PcmTrack.renderStretch` | Aplica la ganancia con rampa igual que la rama lineal y suaviza el tempo como máximo un 2 % por bloque |
+| `PcmTrack.renderStretch` | Aplica la ganancia con rampa igual que la rama lineal, sin suavizar el tempo: el WSOLA realinea la fase en cada ventana y la rampa era el efecto «goma elástica» al mover el fader |
 
 **Qué se gana:** con KEY ON el tempo cambia la duración pero no el tono, y el reloj
 del deck avanza al ritmo real (probado: a 1,5× la posición avanza 1,5 s por segundo
@@ -684,12 +684,25 @@ de salida). Con KEY OFF se mantiene el remuestreo de la fase 1, que cambia el to
 |---|---|---|
 | Key lock | **aproximado** | WSOLA es sólido en voz y percusión, pero en pads sostenidos y stabs rápidos deja más artefactos que élastique, que usa un modelo de señal más caro |
 | Rango | **limitado a 0,5–2,0×** | Fuera de ahí el hop de análisis se sale de la ventana; se cae al remuestreo y el tono vuelve a cambiar. El rango de un DJ real es ±8 % |
-| Coste | **bajo** | 0,5 % de un núcleo en escritorio para 2,3 s de audio a 1,05×; en el móvil queda margen de sobra |
+| Coste | **bajo** | 1,7-1,9 % de un núcleo en escritorio (60 s de audio a 0,8× en 1,1 s); en el móvil queda margen de sobra |
 
 **Un fallo que cazó el test:** al volver a tempo exacto 1,0× se saltaba a la rama
 lineal y el WSOLA se reiniciaba; la primera ventana entra con Hann desde cero y
 dejaba un escalón de 0,43 (el máximo de un seno de 440 Hz es 0,03). Ahora el WSOLA
 manda siempre con KEY ON, y a 1,0× reconstruye la señal sin ni siquiera buscar fase.
+
+**Lo que se corrigió después (fase 2.1 y 2.2), midiendo la grabación del usuario:**
+
+| Síntoma oído | Causa medida | Fix |
+|---|---|---|
+| Timbre metálico en voces y ataques | La búsqueda de fase comparaba 128 muestras (2,9 ms), menos de medio periodo de un bajo de 60 Hz; los armónicos se cancelaban entre ventanas (0,47 dB rms de desvío) | Búsqueda sobre la ventana entera en dos pasadas y ventana de 35 ms. Fuga fuera de banda: -40,3 dB a 1,3× (antes -31,9) |
+| Golpes que desaparecían al comprimir | El ataque quedaba en la segunda mitad de la ventana y la ventana siguiente lo repetía con desfase, cancelándose (18 dB de dispersión) | El ataque se busca con 12× más penalización por alejarse de lo nominal: 1,04 dB a 1,3× y 0,87 dB a 0,8× |
+| «Goma elástica» al mover el fader | Rampa de tempo del 2 % por bloque, puesta para el clic del BUG-12 | Eliminada: el WSOLA ya realinea fase en cada ventana |
+| Aspereza a ±20 % en pistas densas | Pico de 9-16 dB a 57,4 Hz en la salida (44100/768, la frecuencia de hop): con solape del 50 % la suma de cuadrados de Hann oscila y modula el contenido que no se puede alinear | Solape del 75 %. Rizado: de 84 a 10 dB con un tono de 8 armónicos y de 31 a 1,6 dB con ruido blanco; en música real queda por debajo del original |
+
+El key lock en sí aguanta: en la grabación del usuario el croma de cada tramo
+(0 %, -8 %, +8 %, +20 %, -7,5 %, -20 %) correlaciona 0,92-0,99 con su propio tramo
+a 0 %, con giro de 0 semitonos, sin clics y sin cortes.
 
 **Pruebas:** `TimeStretchTest` (31 casos): el tono se mantiene en 440 Hz a 1,5×,
 0,75× y en un barrido de 0,6× a 1,75×; la energía no cae; no hay saltos entre
