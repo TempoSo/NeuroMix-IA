@@ -142,6 +142,7 @@ NeuroMix/
 .\build.ps1                                   # APK limpio (~0.25 MB)
 .\build.ps1 -WithMotors                       # APK con motores (~175 MB)
 .\build.ps1 -WithMotors -OutName neuromix-ia-motores
+.\build.ps1 -Release                        # dex de release (sin depuracion)
 ```
 
 > Los `.so`/`.dex` de `motors/` **no son invocados** por el código (no hay

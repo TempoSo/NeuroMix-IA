@@ -4,11 +4,17 @@
     .\build.ps1                       -> APK limpio (neuromix-ia.apk)
     .\build.ps1 -WithMotors           -> APK con librerias/dex de motors/ incluidos
     .\build.ps1 -WithMotors -OutName neuromix-ia-motores
+    .\build.ps1 -Release              -> APK de release (dex sin depuracion)
 #>
 param(
     [switch]$WithMotors,
-    [string]$OutName = "neuromix-ia"
+    [switch]$Release,
+    [string]$OutName = ""
 )
+
+if ([string]::IsNullOrWhiteSpace($OutName)) {
+    $OutName = if ($Release) { "neuromix-ia-release" } else { "neuromix-ia" }
+}
 
 $ErrorActionPreference = "Stop"
 
@@ -44,6 +50,8 @@ if ($LASTEXITCODE -ne 0) { Fail "javac fallo" }
 if ($LASTEXITCODE -ne 0) { Fail "aapt2 compile fallo" }
 
 $baseApk = Join-Path $buildDir "base.apk"
+# versionCode y versionName salen de AndroidManifest.xml: aapt2 solo las
+# inyecta si el manifiesto no las trae.
 $aaptArgs = @(
     "link",
     "-o", $baseApk,
@@ -52,8 +60,6 @@ $aaptArgs = @(
     "-R", (Join-Path $buildDir "compiled.flata"),
     "--min-sdk-version", "24",
     "--target-sdk-version", "35",
-    "--version-code", "1",
-    "--version-name", "1.0",
     "--auto-add-overlay"
 )
 & (Join-Path $bt "aapt2.exe") $aaptArgs
@@ -61,7 +67,9 @@ if ($LASTEXITCODE -ne 0) { Fail "aapt2 link fallo" }
 
 # ---- 3. .class -> classes.dex ----
 $classFiles = Get-ChildItem $classesDir -Recurse -Filter *.class | ForEach-Object FullName
-& java -cp (Join-Path $bt "lib\d8.jar") com.android.tools.r8.D8 --lib $androidJar --min-api 24 --output $dexDir $classFiles
+$d8args = @("--lib", $androidJar, "--min-api", "24", "--output", $dexDir)
+if ($Release) { $d8args += "--release" }
+& java -cp (Join-Path $bt "lib\d8.jar") com.android.tools.r8.D8 @d8args $classFiles
 if ($LASTEXITCODE -ne 0) { Fail "d8 fallo" }
 
 Push-Location $dexDir

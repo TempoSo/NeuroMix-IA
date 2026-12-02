@@ -44,3 +44,4 @@ MIDI por Bluetooth LE,control,should,yes,yes,MidiBle: servicio 03B80E5A + caract
 Detectar cambios de salida de audio (jack Bluetooth USB),settings,could,yes,yes,AudioRoute: AudioDeviceCallback + aviso en panel SONIDO
 Detectar interfaces USB conectadas,settings,could,yes,yes,UsbAudio: ACTION_USB_DEVICE_ATTACHED y clases audio HID MIDI
 Mezclar los dos decks por muestra en una sola salida,mixer,must,yes,yes,MixEngine: un AudioTrack en stream y un hilo que suma los dos decks en coma flotante; MediaPlayer como respaldo
+Cambiar el tempo sin cambiar el tono (key lock),decks,must,yes,yes,Wsola: time-stretch propio con ventanas Hann y busqueda de fase; sin elastique ni DSP de terceros

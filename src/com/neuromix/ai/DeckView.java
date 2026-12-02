@@ -372,6 +372,7 @@ final class DeckView extends LinearLayout {
                         if (uri != u) return; // se cargó otra pista mientras decodificaba
                         pcm = decoded;
                         engineSynced = false;
+                        if (decoded != null) decoded.setKeyLock(keyLock);
                         if (engine != null) engine.setPcm(engineSlot(), decoded);
                         Log.d("NeuroMix", "decode " + id + " ok=" + (decoded != null)
                                 + (decoded == null ? "" : " sec=" + (int) decoded.durationSec()));
@@ -541,6 +542,8 @@ final class DeckView extends LinearLayout {
 
     void applyTempo(int pct) {
         tempoMul = pct / 100.0;
+        Log.d("NeuroMix", "deck.tempo id=" + id + " mul=" + tempoMul + " key=" + keyLock
+                + " src=" + (canUseEngine() ? "engine" : "player"));
         if (engine != null) engine.setStep(engineSlot(), tempoMul);
         if (player == null) return;
         try {
@@ -791,6 +794,7 @@ final class DeckView extends LinearLayout {
     void setKeyLock(boolean on) {
         keyLock = on;
         keyBtn.setText(on ? "KEY ON" : "KEY OFF");
+        if (pcm != null) pcm.setKeyLock(on);
         applyTempo(tempoPercent());
     }
 

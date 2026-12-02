@@ -92,6 +92,8 @@ public final class PcmTrackTest {
             finish();
             return;
         }
+        // Aquí se mide el remuestreo lineal, no el key lock.
+        t.setKeyLock(false);
         check("rate", t.rate == 8000, "got " + t.rate);
         check("frames", t.frames == 800, "got " + t.frames);
         near("duracion", t.durationSec(), 0.1, 1e-9);
@@ -134,6 +136,7 @@ public final class PcmTrackTest {
         PcmTrack tone = PcmTrack.open(writeTone(dir, "tono.pcm", 8000, 800, (short) 16384));
         check("abre el tono", tone != null, null);
         if (tone != null) {
+            tone.setKeyLock(false);
             // De 0 a 1 en cuatro frames: 0.125, 0.25, 0.375 y 0.5.
             blank(mix);
             tone.render(mix, 4, 1.0, 1f);
@@ -229,6 +232,7 @@ public final class PcmTrackTest {
         PcmTrack full = PcmTrack.open(loud);
         check("abre PCM a tope", full != null, null);
         if (full != null) {
+            full.setKeyLock(false);
             full.setGainImmediate(1f);
             float[] m = new float[8];
             full.render(m, 3, 1.0, 1f);

@@ -20,14 +20,25 @@ final class PcmTrack {
     final long frames;
 
     private final ShortBuffer pcm;
+    private final Wsola wsola;
     /** Posición fraccionaria en frames de la fuente. */
     private double pos;
     private float gain;
+    /** Key lock: el tempo cambia de duración, no de tono. */
+    private volatile boolean keyLock = true;
+    /** Pide al hilo de audio que resincronice el WSOLA por un seek o un cambio. */
+    private volatile boolean stretchDirty = true;
+    /** Estado del hilo de audio: si la última llamada pasó por WSOLA. */
+    private boolean stretching;
+    /** Tempo realmente aplicado, acercándose al pedido sin saltos. */
+    private double appliedStep = 1.0;
+    private float[] stretchBuf;
 
     private PcmTrack(int rate, long frames, ShortBuffer pcm) {
         this.rate = rate;
         this.frames = frames;
         this.pcm = pcm;
+        this.wsola = new Wsola(pcm, frames);
     }
 
     /** Devuelve null si el archivo no se puede mapear. */
@@ -79,6 +90,7 @@ final class PcmTrack {
         double frame = ms * (double) rate / 1000.0;
         if (frame > frames - 2) frame = Math.max(0, frames - 2);
         pos = frame;
+        stretchDirty = true;
     }
 
     boolean atEnd() {
@@ -86,13 +98,47 @@ final class PcmTrack {
     }
 
     /**
+     * Activa o desactiva el key lock del motor. Se puede llamar desde el hilo
+     * principal: solo toca banderas y el hilo de audio hace el resto.
+     */
+    void setKeyLock(boolean on) {
+        if (keyLock == on) return;
+        keyLock = on;
+        stretchDirty = true;
+    }
+
+    boolean isKeyLock() {
+        return keyLock;
+    }
+
+    /** Solo para las pruebas: true si la última llamada de audio pasó por WSOLA. */
+    boolean stretchedLast() {
+        return stretching;
+    }
+
+    /**
      * Suma {@code count} frames a {@code mix} (estéreo intercalado) aplicando
      * la ganancia con una rampa para no chasquear. {@code step} son frames de
      * la fuente por frame de salida: 1.0 es velocidad normal.
      *
+     * Con key lock y un tempo distinto de 1.0, la duración cambia pero el tono
+     * no: se estira con {@link Wsola}. Sin key lock (o a tempo normal) es un
+     * remuestreo lineal, que sube el tono con la velocidad.
+     *
      * Devuelve false cuando la pista se ha terminado dentro del bloque.
      */
     boolean render(float[] mix, int count, double step, float targetGain) {
+        // Con key lock, el WSOLA manda incluso a 1.0: si se saltara a la rama
+        // lineal al volver al tempo original, el estado se reiniciaria y la
+        // union dejaria el fade-in de la ventana (un escalon audible).
+        boolean stretch = keyLock && step >= Wsola.MIN_STEP && step <= Wsola.MAX_STEP;
+        if (stretch) return renderStretch(mix, count, step, targetGain);
+        stretching = false;
+        return renderPlain(mix, count, step, targetGain);
+    }
+
+    /** Remuestreo lineal: rápido, exacto a tempo 1.0 y cambia el tono. */
+    private boolean renderPlain(float[] mix, int count, double step, float targetGain) {
         float g = gain;
         float dg = (targetGain - g) / Math.max(1, count);
         double p = pos;
@@ -119,10 +165,46 @@ final class PcmTrack {
         return !finished;
     }
 
+    /** WSOLA: misma duración por frame, tono constante. */
+    private boolean renderStretch(float[] mix, int count, double step, float targetGain) {
+        if (!stretching || stretchDirty) {
+            wsola.seek(Math.round(pos));
+            // Arranque limpio (play o seek): el tempo entra tal cual.
+            appliedStep = step;
+            stretchDirty = false;
+            stretching = true;
+        } else {
+            // Sin rampa: el WSOLA realinea la fase en cada ventana y el hueco
+            // entre hops no se nota. Suavizar el tempo (lo que se hizo para el
+            // clic de BUG-12) era lo que se oia como goma elastica al mover el
+            // fader rapido.
+            appliedStep = step;
+        }
+        if (stretchBuf == null || stretchBuf.length < count * 2) {
+            stretchBuf = new float[count * 2];
+        }
+        int n = wsola.render(stretchBuf, count, appliedStep);
+        float g = gain;
+        float dg = (targetGain - g) / Math.max(1, count);
+        for (int i = 0; i < n; i++) {
+            g += dg;
+            mix[i * 2] += stretchBuf[i * 2] * g;
+            mix[i * 2 + 1] += stretchBuf[i * 2 + 1] * g;
+        }
+        gain = g;
+        pos = wsola.position();
+        if (n < count) {
+            pos = frames - 1;
+            return false;
+        }
+        return true;
+    }
+
     /** Deja el estado listo para volver a sonar desde el principio. */
     void rewind() {
         pos = 0;
         gain = 0f;
+        stretchDirty = true;
     }
 
     void setGainImmediate(float value) {

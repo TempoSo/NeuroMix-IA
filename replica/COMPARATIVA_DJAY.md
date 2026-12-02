@@ -660,3 +660,38 @@ saltos, final de pista, archivos corruptos). Todo en JVM, dentro de `e2e\run_all
 **Sin verificar:** no hay móvil conectado por ADB, así que el motor no se ha escuchado.
 Compila, pasa las pruebas de matemática y tiene respaldo automático. El riesgo real
 (chasquidos por *underrun*, latencia, consumo) solo se afina en hardware.
+
+### 8.11 Key lock propio, fase 2 (WSOLA escrito desde cero)
+
+La fase 1 cambiaba el tempo remuestreando: la pista iba más rápida, pero la voz
+subía de tono. En djay eso lo resuelve élastique (zplane), un SDK comercial que
+viaja dentro de su `.so`. Aquí se ha escrito otro motor, con la técnica pública
+WSOLA (Verhelst y Roelands, 1993) y sin una línea de terceros.
+
+| Pieza | Qué hace |
+|---|---|
+| `Wsola` | Ventanas Hann de 1024 frames con hop fijo de 512: la suma vale exactamente 1, así que no hay que normalizar. La lectura de la fuente avanza `hop × tempo`, y antes de colocar cada ventana se busca ±192 frames la posición que mejor encadena con la anterior (diferencia absoluta sobre 128 muestras, con poda temprana) |
+| `PcmTrack.setKeyLock` | Conmuta el estirado en caliente desde el hilo principal; el reseteo lo hace el hilo de audio |
+| `PcmTrack.renderStretch` | Aplica la ganancia con rampa igual que la rama lineal y suaviza el tempo como máximo un 2 % por bloque |
+
+**Qué se gana:** con KEY ON el tempo cambia la duración pero no el tono, y el reloj
+del deck avanza al ritmo real (probado: a 1,5× la posición avanza 1,5 s por segundo
+de salida). Con KEY OFF se mantiene el remuestreo de la fase 1, que cambia el tono.
+
+**Qué no es igual a djay:**
+
+| Pieza | Estado | Por qué |
+|---|---|---|
+| Key lock | **aproximado** | WSOLA es sólido en voz y percusión, pero en pads sostenidos y stabs rápidos deja más artefactos que élastique, que usa un modelo de señal más caro |
+| Rango | **limitado a 0,5–2,0×** | Fuera de ahí el hop de análisis se sale de la ventana; se cae al remuestreo y el tono vuelve a cambiar. El rango de un DJ real es ±8 % |
+| Coste | **bajo** | 0,5 % de un núcleo en escritorio para 2,3 s de audio a 1,05×; en el móvil queda margen de sobra |
+
+**Un fallo que cazó el test:** al volver a tempo exacto 1,0× se saltaba a la rama
+lineal y el WSOLA se reiniciaba; la primera ventana entra con Hann desde cero y
+dejaba un escalón de 0,43 (el máximo de un seno de 440 Hz es 0,03). Ahora el WSOLA
+manda siempre con KEY ON, y a 1,0× reconstruye la señal sin ni siquiera buscar fase.
+
+**Pruebas:** `TimeStretchTest` (31 casos): el tono se mantiene en 440 Hz a 1,5×,
+0,75× y en un barrido de 0,6× a 1,75×; la energía no cae; no hay saltos entre
+muestras; el vaivén de tempo no rompe; el fin de pista y los límites se respetan;
+y un caso de coste de CPU.

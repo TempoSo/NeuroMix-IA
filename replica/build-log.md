@@ -138,3 +138,55 @@
   rechazaba con `-38`; el decodificador propio los abre y los mezcla.
 - Fase 1 cerrada. Siguiente: fase 2 (time-stretch propio para que el tempo no
   cambie el tono, sin élastique).
+
+---
+
+## Key lock propio, fase 2 (WSOLA)
+
+- `Wsola.java`: time-stretch desde cero. Ventanas Hann de 1024 frames, hop de
+  síntesis fijo de 512 (la suma vale 1, sin normalizar) y búsqueda de fase de
+  ±192 frames por diferencia absoluta sobre 128 muestras, con poda temprana.
+- `PcmTrack`: `setKeyLock` conmutable en caliente desde el hilo principal (el
+  reseteo lo hace el hilo de audio con una bandera volátil) y `renderStretch`
+  que suaviza el tempo un 2 % por bloque.
+- `DeckView`: el key lock del deck sincroniza con el PCM al cargar y al pulsar
+  KEY. Con KEY OFF se mantiene el remuestreo de la fase 1, que sí cambia el tono.
+- Rango admitido: 0,5–2,0×. Fuera de ahí se cae al remuestreo para no mentir
+  sobre la velocidad; el rango real de un DJ es ±8 %.
+- BUG-12: al pasar por 1,0× exacto se salía del WSOLA y al volver dejaba el
+  fade de la primera ventana (escalón de 0,43). Ahora el WSOLA manda siempre
+  con KEY ON; a 1,0× reconstruye exacto y no gasta búsqueda.
+- `TimeStretchTest`: 31 casos (tono constante en 440 Hz a 1,5× y 0,75×,
+  barrido 0,6–1,75×, energía, saltos, vaivén de tempo, fin de pista, coste).
+- Coste medido en escritorio: 11 ms por 2,32 s de audio a 1,05× (0,5 % de un
+  núcleo). En el móvil queda margen.
+- Suite: 16 BLE + 24 mezcla + 45 PCM + 31 estirado, paridad 100/100 con 40
+  features.
+
+
+## Fase 2.1 - Calidad del estirado y build de release
+
+Segunda escucha del usuario: a +8 % y en rangos moderados "bastante limpio y
+estable", pero en negativo profundo (-17 % a -21 %) quedaba aspereza y un
+ligero arrastre, y al mover el fader rapido se notaba "goma elastica".
+
+- El timbre metalico era la busqueda de fase corta (128 muestras = 2,9 ms, menos
+  de medio periodo de un bajo de 60 Hz) y la ventana de 23 ms. Ahora ventana de
+  1536 frames (35 ms), busqueda gruesa por todo el margen (+-384 frames) con la
+  ventana entera y refinado fino al frame.
+- El arrastre al mover el fader era la rampa de tempo del BUG-12 (2 % por
+  bloque). Con el WSOLA nuevo realineando fase en cada ventana sobra: se quito.
+- Los golpes que desaparecian en negativo eran la copia desfasada del ataque en
+  la segunda mitad de la ventana. Ahora el ataque se coloca en la primera mitad.
+- Medido con `e2e\StretchQualityTest` (FFT propia): fuga fuera de banda -40 dB a
+  1,3x y -41,8 dB a 0,8x (antes -31,9 y -29,9), desvio armonico 0,01 dB rms
+  (antes 0,47), dispersion entre golpes 0,21 dB a 1,3x y 2,28 dB a 0,8x (antes
+  18 dB, se cancelaban). Coste 36 ms por 2,3 s en escritorio (2 % de un nucleo).
+- `build.ps1` gana `-Release`: d8 en modo release (dex sin metadatos de
+  depuracion), `versionCode` 2 / `versionName` 1.1 en el manifiesto y el mismo
+  keystore, para que se instale encima de la version anterior sin desinstalar.
+- Publicado en gofile (HTTP 200): https://gofile.io/d/SObZcDx7
+  (`neuromix-ia-release.apk`, `neuromix-ia-motores-release.apk` y
+  `neuromix-fuentes.zip`).
+- **Pendiente:** confirmacion de oido en el movil con el APK de release y, si
+  hace falta, analisis del audio grabado por el usuario.

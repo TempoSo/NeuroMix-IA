@@ -241,3 +241,89 @@ final, en âA comprobarâ.
   reproductor del sistema rechaza.
 - **Estado:** corregido, probado en el móvil (dos decks, `src=engine`, fin de
   pista correcto).
+
+---
+
+## BUG-12 - El key lock dejaba un escalón al cambiar de tempo
+
+- **Severidad:** S2 (clic audible al mover el fader de tempo o al llegar a 1,0×).
+- **Cómo se encontró:** `e2e\TimeStretchTest`, midiendo la diferencia máxima
+  entre muestras consecutivas de un seno de 440 Hz: apareció un salto de 0,43
+  donde el máximo teórico era 0,03.
+- **Causa:** con key lock, a tempo exacto 1,0× se saltaba a la rama de
+  remuestreo lineal (para no gastar CPU), y al volver a un tempo distinto se
+  reiniciaba el WSOLA. La primera ventana entra con la ventana de Hann desde
+  cero, así que la unión empezaba con un fade de 11 ms que se oía como un
+  escalón. Con los tempos del fader casi nunca se cae exactamente en 1,0, pero
+  el botón RESET y el sincronizado sí lo hacen.
+- **Fix doble:** el WSOLA manda siempre que el key lock está activo (a 1,0×
+  es una reconstrucción exacta, y la búsqueda de fase ni se lanza), y el tempo
+  aplicado se acerca al pedido como máximo un 2 % por bloque (11,6 ms), de
+  forma que un salto del fader o del sync llega en menos de 200 ms sin
+  discontinuidad.
+- **Test que lo cubre:** barrido de tempos (0,6× a 1,75×), vaivén
+  `1,0 → 1,3 → 0,7 → 1,0 → 1,4 → 0,85` y comprobación de que el tono sigue en
+  440 Hz y no hay saltos entre muestras.
+- **Estado:** corregido, 31/31 en JVM.
+
+---
+
+## BUG-13 - El key lock dejaba un timbre metalico
+
+- **Severidad:** S2 (la funcion prometida suena sucia: artefactos en voces
+  sostenidas y aspereza en los ataques, sobre todo en negativo profundo).
+- **Como se encontro:** lo oyo el usuario en el movil ("no esta limpio, se
+  percibe un timbre metalico y aspereza en voces sostenidas y transitorios").
+  Despues se midio con `e2e\StretchQualityTest`, que compara el peso de cada
+  armonico contra la salida a 1,0x.
+- **Causa:** tres cosas a la vez.
+  1. La busqueda de fase comparaba 128 muestras (2,9 ms): menos de medio
+     periodo de un bajo de 60 Hz. La fase de los graves se desalineaba y los
+     armonicos se cancelaban entre ventanas (0,47 dB rms de desvio medido).
+  2. Ventana de 23 ms: poco contexto para que los armonicos encajen.
+  3. Durante un ataque la busqueda desplazaba el golpe de un frame a otro, y al
+     comprimir las dos ventanas solapadas contenian el ataque y se sumaban con
+     3,6 ms de desfase: unos golpes sonaban y otros se cancelaban (18 dB de
+     dispersion, medido).
+- **Fix final en `Wsola`:**
+  1. Ventana de 1536 frames (35 ms), hop de sintesis fijo de 768.
+  2. Busqueda en dos pasadas: gruesa cada 4 frames por todo el margen (+-384)
+     comparando la ventana entera salteada de 8 en 8, y fina frame a frame.
+  3. En un ataque no se busca la forma, pero el golpe se coloca en la primera
+     mitad de la ventana: asi la ventana siguiente ya no lo contiene y sale una
+     sola vez, sin la copia desfasada que se cancelaba.
+- **En `PcmTrack`:** se quito la rampa de tempo que se habia puesto para el clic
+  de BUG-12. Con el WSOLA realineando fase en cada ventana el salto no se oye,
+  y la rampa era justo el efecto "goma elastica" al mover el fader rapido.
+
+Pairs of numbers (medidos con el mismo test):
+
+  | Medida | Fase 2 | Final |
+  |---|---|---|
+  | Fuga fuera de banda, seno 440 a 1,3x | -31,9 dB | -40,0 dB |
+  | Fuga fuera de banda, seno 440 a 0,8x | -29,9 dB | -41,8 dB |
+  | Intermodulacion 440+660 a 1,3x | -32,9 dB | -38,8 dB |
+  | Desvio armonico (12 armonicos) a 0,8x | 0,47 dB rms | 0,01 dB rms |
+  | Dispersion entre golpes a 1,3x | 0,87 dB | 0,21 dB |
+  | Dispersion entre golpes a 0,8x | 18,2 dB (se cancelaban) | 2,28 dB |
+
+- **Coste:** 36 ms por 2,3 s de audio en escritorio (2 % de un nucleo), el
+  triple que la fase 2. Sigue sobrado para un movil.
+- **Test que lo cubre:** `e2e\StretchQualityTest`, en `e2e\run_all.ps1`, con
+  umbrales estrechos (fuga < -35 dB, armonicos < 0,5 dB, golpes parejos).
+- **Estado:** corregido y medido en JVM. **Pendiente de confirmar de oido en el
+  movil.**
+
+---
+
+## BUG-14 - Grabar la pantalla cerraba la app
+
+- **Severidad:** S2 (crash inmediato al pulsar grabar).
+- **Como se encontro:** en el logcat del movil, de una ejecucion anterior:
+  `Unable to start service com.neuromix.ai.RecService ... Media projections
+  require a foreground service of type
+  ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION`.
+- **Causa:** `RecService.startCapture` arranca la captura de pantalla sin
+  declarar el tipo de servicio en primer plano que exige Android 14.
+- **Estado:** **pendiente.** Afecta solo a la grabacion interna; no toca al
+  motor de audio.
