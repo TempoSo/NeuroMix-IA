@@ -17,5 +17,7 @@ nm-*.png
 verify.png
 
 # Temp
+__pycache__/
+*.pyc
 *.tmp
 *.log
