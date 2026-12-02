@@ -43,3 +43,4 @@ Leer la musica del telefono con MediaStore,library,should,yes,yes,PhoneLibrary: 
 MIDI por Bluetooth LE,control,should,yes,yes,MidiBle: servicio 03B80E5A + caracteristica 7772E5DB y parser de timestamps BLE
 Detectar cambios de salida de audio (jack Bluetooth USB),settings,could,yes,yes,AudioRoute: AudioDeviceCallback + aviso en panel SONIDO
 Detectar interfaces USB conectadas,settings,could,yes,yes,UsbAudio: ACTION_USB_DEVICE_ATTACHED y clases audio HID MIDI
+Mezclar los dos decks por muestra en una sola salida,mixer,must,yes,yes,MixEngine: un AudioTrack en stream y un hilo que suma los dos decks en coma flotante; MediaPlayer como respaldo

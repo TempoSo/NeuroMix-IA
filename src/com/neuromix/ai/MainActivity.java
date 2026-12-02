@@ -146,6 +146,10 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
 
     private DeckView deckB;
 
+    /** Motor de mezcla propio: un AudioTrack y un hilo para los dos decks. */
+
+    private MixEngine mixEngine;
+
     private LinearLayout mixerPanel;
 
     private LinearLayout iaPanel;
@@ -417,6 +421,32 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
         deckA = new DeckView(this, "A", this, REQ_A);
 
         deckB = new DeckView(this, "B", this, REQ_B);
+
+        // Motor propio: un solo hilo de audio suma los dos decks. Si el
+
+        // dispositivo no lo acepta, los decks siguen con MediaPlayer.
+
+        mixEngine = new MixEngine(new MixEngine.Listener() {
+
+            public void onEnd(int slot) {
+
+                DeckView deck = slot == 1 ? deckB : deckA;
+
+                if (deck != null) deck.onEngineEnd();
+
+            }
+
+        });
+
+        deckA.setEngine(mixEngine);
+
+        deckB.setEngine(mixEngine);
+
+        boolean ownEngine = settings.getBoolean("snd_engine", true);
+
+        deckA.setOwnEngine(ownEngine);
+
+        deckB.setOwnEngine(ownEngine);
 
         long[] delays = {0, 200, 400, 600, 800, 1000, 1500, 2000};
 
@@ -3874,6 +3904,34 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
 
         });
 
+        final Button engineBtn = settingsToggle(s, "Motor de mezcla propio", "snd_engine");
+
+        boolean engineOn = settings.getBoolean("snd_engine", true);
+
+        engineBtn.setText("Motor de mezcla propio: " + (engineOn ? "ON" : "OFF"));
+
+        highlight(engineBtn, engineOn);
+
+        engineBtn.setOnClickListener(new View.OnClickListener() {
+
+            public void onClick(View v) {
+
+                boolean on = !settings.getBoolean("snd_engine", true);
+
+                settings.edit().putBoolean("snd_engine", on).apply();
+
+                ((Button) v).setText("Motor de mezcla propio: " + (on ? "ON" : "OFF"));
+
+                highlight((Button) v, on);
+
+                applyAudioSettings(true);
+
+                action("Motor de mezcla propio: " + (on ? "ON" : "OFF"));
+
+            }
+
+        });
+
 
 
         final Button marginBtn = settingsOption(s, "Margen de salida",
@@ -4628,6 +4686,14 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
         deckA.setLimiterEnabled(limiterOn);
 
         deckB.setLimiterEnabled(limiterOn);
+
+        // Motor propio vs reproductor de Android.
+
+        boolean engineOn = settings.getBoolean("snd_engine", true);
+
+        deckA.setOwnEngine(engineOn);
+
+        deckB.setOwnEngine(engineOn);
 
         // Salida mono: leer de settings y aplicar.
 
@@ -5864,6 +5930,8 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
         if (deckA != null) deckA.release();
 
         if (deckB != null) deckB.release();
+
+        if (mixEngine != null) mixEngine.release();
 
         executor.shutdownNow();
 

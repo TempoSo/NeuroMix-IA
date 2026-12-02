@@ -25,6 +25,8 @@ import android.widget.LinearLayout;
 import android.widget.SeekBar;
 import android.widget.TextView;
 
+import java.io.File;
+
 /** Un deck completo: plato, onda, transporte, tempo y ganancia. */
 final class DeckView extends LinearLayout {
 
@@ -67,6 +69,16 @@ final class DeckView extends LinearLayout {
     private int tempoMax = 130;
 
     MediaPlayer player;
+    /** Motor propio compartido con el otro deck. Null hasta que MainActivity lo crea. */
+    MixEngine engine;
+    /** PCM decodificado de esta pista; null mientras decodifica o si falló. */
+    private PcmTrack pcm;
+    /** true cuando el sonido sale del motor propio y no del MediaPlayer. */
+    private boolean usingEngine;
+    /** El usuario puede volver al reproductor de Android desde Ajustes. */
+    private boolean ownEngine = true;
+    /** La primera vez que arranca el motor hay que heredar la posición del MediaPlayer. */
+    private boolean engineSynced;
     Uri uri;
     Track track;
     String name = "sin pista";
@@ -299,6 +311,91 @@ final class DeckView extends LinearLayout {
         updateInfo();
     }
 
+    /** Engancha el motor de mezcla compartido (lo crea MainActivity). */
+    void setEngine(MixEngine e) {
+        engine = e;
+        if (e != null && pcm != null) e.setPcm(engineSlot(), pcm);
+        if (e != null) {
+            e.setStep(engineSlot(), tempoMul);
+            e.setGain(engineSlot(), targetGain());
+        }
+    }
+
+    /** Ajuste del usuario: motor propio o reproductor de Android. */
+    void setOwnEngine(boolean on) {
+        ownEngine = on;
+        if (!on && usingEngine) {
+            // Volver al MediaPlayer sin dejar dos fuentes sonando.
+            double pos = engine == null ? 0 : engine.positionSec(engineSlot());
+            if (engine != null) engine.pause(engineSlot());
+            usingEngine = false;
+            if (player != null) {
+                try {
+                    seek(pos);
+                    player.start();
+                } catch (Exception ignored) {
+                }
+            }
+        }
+        updateInfo();
+    }
+
+    private int engineSlot() {
+        return "B".equals(id) ? 1 : 0;
+    }
+
+    private boolean canUseEngine() {
+        return ownEngine && engine != null && engine.available() && pcm != null;
+    }
+
+    /** Ganancia final del deck, la misma que se le da al motor o al MediaPlayer. */
+    private float targetGain() {
+        float v = Math.max(0f, Math.min(1f,
+                userVolume * mixGain * (autoGainEnabled ? autoGain : 1.0f) * masterGain * outputMargin));
+        if (limiterEnabled && v > 0.9f) v = 0.9f;
+        return v;
+    }
+
+    /**
+     * Decodifica la pista a PCM en segundo plano mientras el MediaPlayer sigue
+     * preparándose. Si falla, el deck se queda con el reproductor de Android.
+     */
+    private void startDecode(final Uri u) {
+        final Context ctx = getContext();
+        Thread t = new Thread(new Runnable() {
+            public void run() {
+                final File file = PcmDecoder.fileFor(ctx, u);
+                boolean ok = PcmDecoder.decode(ctx, u, file, null, null);
+                final PcmTrack decoded = ok ? PcmTrack.open(file) : null;
+                host.handler().post(new Runnable() {
+                    public void run() {
+                        if (uri != u) return; // se cargó otra pista mientras decodificaba
+                        pcm = decoded;
+                        engineSynced = false;
+                        if (engine != null) engine.setPcm(engineSlot(), decoded);
+                        if (decoded == null) {
+                            host.status(name + ": motor propio no disponible, suena con Android.");
+                        } else {
+                            host.status(name + ": motor propio listo ("
+                                    + String.format("%.1f", decoded.durationSec()) + " s).");
+                        }
+                        updateInfo();
+                    }
+                });
+            }
+        }, "nmx-decode-" + id + "-" + (System.currentTimeMillis() % 100000));
+        t.setPriority(Thread.MIN_PRIORITY);
+        t.start();
+    }
+
+    /** El motor avisa de que la pista llegó al final (ya en el hilo principal). */
+    void onEngineEnd() {
+        usingEngine = false;
+        showPlaying(false);
+        wave.setProgress(0f);
+        host.onTrackEnded(this);
+    }
+
     void load(Uri u) {
         Log.d("NeuroMix", "deck.load id=" + id);
         release();
@@ -312,6 +409,10 @@ final class DeckView extends LinearLayout {
         userVolume = 1.0f;
         autoGain = 1.0f;
         volume.setProgress(100);
+        usingEngine = false;
+        engineSynced = false;
+        pcm = null;
+        if (engine != null) engine.setPcm(engineSlot(), null);
         player = new MediaPlayer();
         try {
             player.setDataSource(host.activity(), u);
@@ -350,6 +451,7 @@ final class DeckView extends LinearLayout {
                 }
             });
             player.prepareAsync();
+            startDecode(u);
             updateInfo();
             host.status(name + " cargada en deck " + id + ".");
             host.onDeckChanged(this);
@@ -390,7 +492,7 @@ final class DeckView extends LinearLayout {
     void setPauseDelay(long ms) { pauseDelayMs = Math.max(0, ms); }
 
     private void togglePlay() {
-        if (player == null) {
+        if (player == null && !canUseEngine()) {
             host.toast("Carga una pista primero");
             return;
         }
@@ -406,7 +508,16 @@ final class DeckView extends LinearLayout {
     }
 
     void seek(double seconds) {
-        if (player == null) return;
+        if (usingEngine && engine != null && pcm != null) {
+            double d = pcm.durationSec();
+            engine.seekSec(engineSlot(), Math.max(0, d > 0 ? Math.min(d, seconds) : seconds));
+            engineSynced = true;
+            return;
+        }
+        if (player == null) {
+            if (pcm != null && engine != null) engine.seekSec(engineSlot(), seconds);
+            return;
+        }
         if (!prepared) {
             // getDuration/seekTo fallan antes de onPrepared: se aplica al terminar.
             pendingSeek = Math.max(0, seconds);
@@ -421,6 +532,7 @@ final class DeckView extends LinearLayout {
 
     void applyTempo(int pct) {
         tempoMul = pct / 100.0;
+        if (engine != null) engine.setStep(engineSlot(), tempoMul);
         if (player == null) return;
         try {
             PlaybackParams pp = player.getPlaybackParams();
@@ -458,11 +570,10 @@ final class DeckView extends LinearLayout {
                 break;
         }
         mixGain = (float) g;
+        float v = targetGain();
+        if (engine != null) engine.setGain(engineSlot(), v);
         if (player == null) return;
         try {
-            float v = Math.max(0f, Math.min(1f,
-                    userVolume * mixGain * (autoGainEnabled ? autoGain : 1.0f) * masterGain * outputMargin));
-            if (limiterEnabled && v > 0.9f) v = 0.9f;
             player.setVolume(v, v);
         } catch (Exception ignored) {
         }
@@ -511,6 +622,7 @@ final class DeckView extends LinearLayout {
     int tempoMax() { return tempoMax; }
 
     boolean isPlaying() {
+        if (usingEngine && engine != null) return engine.isPlaying(engineSlot());
         try {
             return player != null && player.isPlaying();
         } catch (Exception ignored) {
@@ -519,6 +631,7 @@ final class DeckView extends LinearLayout {
     }
 
     double positionSec() {
+        if (usingEngine && engine != null) return engine.positionSec(engineSlot());
         try {
             return player == null ? 0 : player.getCurrentPosition() / 1000.0;
         } catch (Exception ignored) {
@@ -528,6 +641,7 @@ final class DeckView extends LinearLayout {
 
     double durationSec() {
         if (analysis != null && analysis.durationSec > 0) return analysis.durationSec;
+        if (pcm != null) return pcm.durationSec();
         try {
             return player == null ? 0 : player.getDuration() / 1000.0;
         } catch (Exception ignored) {
@@ -537,6 +651,32 @@ final class DeckView extends LinearLayout {
 
     void play() {
         Log.d("NeuroMix", "deck.play id=" + id + " prepared=" + prepared);
+        if (canUseEngine()) {
+            int slot = engineSlot();
+            if (!engineSynced) {
+                // Hereda la posición del MediaPlayer: si venía sonando por él, no salta.
+                if (player != null && prepared) {
+                    try {
+                        engine.seekSec(slot, Math.max(0, player.getCurrentPosition() / 1000.0));
+                    } catch (Exception ignored) {
+                    }
+                }
+                engineSynced = true;
+            }
+            if (player != null) {
+                try {
+                    if (player.isPlaying()) player.pause();
+                } catch (Exception ignored) {
+                }
+            }
+            usingEngine = true;
+            engine.setStep(slot, tempoMul);
+            engine.setGain(slot, targetGain());
+            if (!engine.isPlaying(slot)) engine.play(slot);
+            pendingPlay = false;
+            showPlaying(true);
+            return;
+        }
         if (player == null) return;
         if (!prepared) {
             // prepareAsync en curso: arrancará en onPrepared (deck mudo si no).
@@ -556,6 +696,11 @@ final class DeckView extends LinearLayout {
     void pause() {
         Log.d("NeuroMix", "deck.pause id=" + id);
         pendingPlay = false;
+        if (usingEngine && engine != null) {
+            engine.pause(engineSlot());
+            showPlaying(false);
+            return;
+        }
         if (player == null) return;
         try {
             if (player.isPlaying()) player.pause();
@@ -756,16 +901,25 @@ final class DeckView extends LinearLayout {
     }
 
     void refresh() {
-        if (player == null) return;
-        try {
-            int dur = player.getDuration();
-            if (dur > 0) {
-                float pos = (float) player.getCurrentPosition() / dur;
-                wave.setProgress(pos);
+        if (usingEngine && engine != null && pcm != null) {
+            double d = pcm.durationSec();
+            if (d > 0) {
+                double pos = engine.positionSec(engineSlot());
+                wave.setProgress((float) (pos / d));
                 // 33⅓ rpm = 200 grados por segundo.
-                platter.setSpin(player.getCurrentPosition() * 0.2f);
+                platter.setSpin((float) (pos * 200.0));
             }
-        } catch (Exception ignored) {
+        } else if (player != null) {
+            try {
+                int dur = player.getDuration();
+                if (dur > 0) {
+                    float pos = (float) player.getCurrentPosition() / dur;
+                    wave.setProgress(pos);
+                    // 33⅓ rpm = 200 grados por segundo.
+                    platter.setSpin(player.getCurrentPosition() * 0.2f);
+                }
+            } catch (Exception ignored) {
+            }
         }
         if (analysis != null && wave.getDataLength() == 0) wave.setData(analysis.envelope);
         // BPM, pitch y tiempo restante deben seguir al reloj, no solo al cargar.
@@ -776,6 +930,10 @@ final class DeckView extends LinearLayout {
         prepared = false;
         pendingPlay = false;
         pendingSeek = -1;
+        usingEngine = false;
+        engineSynced = false;
+        pcm = null;
+        if (engine != null) engine.setPcm(engineSlot(), null);
         if (player != null) {
             try {
                 if (player.isPlaying()) player.stop();

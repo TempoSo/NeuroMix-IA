@@ -18,8 +18,13 @@ $sources = @(
     (Join-Path $root "stubs\android\util\Log.java"),
     (Join-Path $repo "src\com\neuromix\ai\AutomixController.java"),
     (Join-Path $repo "src\com\neuromix\ai\MidiBleCodec.java"),
+    (Join-Path $repo "src\com\neuromix\ai\MixMath.java"),
+    (Join-Path $repo "src\com\neuromix\ai\PcmFormat.java"),
+    (Join-Path $repo "src\com\neuromix\ai\PcmTrack.java"),
     (Join-Path $root "AutomixLogicTest.java"),
-    (Join-Path $root "MidiBleCodecTest.java")
+    (Join-Path $root "MidiBleCodecTest.java"),
+    (Join-Path $root "MixMathTest.java"),
+    (Join-Path $root "PcmTrackTest.java")
 )
 & javac -encoding UTF-8 -d $out $sources
 if ($LASTEXITCODE -ne 0) { throw "javac e2e fallo" }
@@ -29,6 +34,12 @@ if ($LASTEXITCODE -ne 0) { throw "AutomixLogicTest fallo" }
 
 & java -cp $out com.neuromix.ai.MidiBleCodecTest
 if ($LASTEXITCODE -ne 0) { throw "MidiBleCodecTest fallo" }
+
+& java -cp $out com.neuromix.ai.MixMathTest
+if ($LASTEXITCODE -ne 0) { throw "MixMathTest fallo" }
+
+& java -cp $out com.neuromix.ai.PcmTrackTest
+if ($LASTEXITCODE -ne 0) { throw "PcmTrackTest fallo" }
 
 & python (Join-Path $root "contract_checks.py")
 if ($LASTEXITCODE -ne 0) { throw "contract_checks fallo" }

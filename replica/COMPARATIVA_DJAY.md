@@ -608,3 +608,55 @@ clases nuevas, cada una con su equivalente exacto en djay:
 Con esto la matriz pasa de 34 a **38 features** y sigue en 100/100, con 12/12 obligatorias.
 Lo que sigue sin cerrarse es exactamente lo de la §8.7: reloj de audio, loops de muestra
 exacta, stems, DVS y efectos por muestra. Eso ya no es pegamento: es motor.
+
+### 8.10 Motor de mezcla propio, fase 1 (reimplementación, no copia)
+
+Aquí empieza lo que en djay está dentro de `libdjayApp_arm64-v8a.so`. No se ha copiado
+ni una línea ni un binario: se ha escrito un motor nuevo, en Java, con la API pública de
+Android, mirando solo lo observable (que el crossfader corte por muestra, que el tempo
+cuadre, que no chasquee).
+
+| Archivo | Qué hace | Equivalente en djay |
+|---|---|---|
+| `PcmFormat` | Cabecera del PCM en caché (20 bytes, `NMX1`) | formato interno del motor |
+| `PcmDecoder` | `MediaExtractor` + `MediaCodec` → PCM estéreo 16 bits en la caché | `MediaFileDecoder` (Java en djay) |
+| `PcmTrack` | Archivo mapeado en memoria, remuestreo lineal y rampa de ganancia | lectura de buffers del deck |
+| `MixMath` | Curvas del crossfader, saturación suave, float → PCM 16 | curva del crossfader del motor |
+| `MixEngine` | Un `AudioTrack` en stream y **un** hilo de audio que suma los dos decks | hilo mezclador del motor C++ |
+
+**Qué cambia de verdad:** antes cada deck era un `MediaPlayer` y el crossfader eran dos
+`setVolume()`; Android mezclaba por su cuenta. Ahora los dos decks escriben en el mismo
+búfer de coma flotante: la ganancia del fader, la del deck, la del master y el margen de
+salida se multiplican **por muestra**, y hay una sola salida. El tempo pasa a ser
+remuestreo (step = frames de la fuente por frame de salida), así que el sync ya no baila
+con el reloj de la interfaz.
+
+**Lo que todavía no es igual a djay:**
+
+| Pieza | Estado | Por qué |
+|---|---|---|
+| Crossfader y ganancias por muestra | **igual** en concepto | Una salida, una suma, una curva |
+| Tempo | **aproximado** | Remuestreo lineal: al cambiar la velocidad cambia el tono. El *key lock* de djay usa élastique (zplane), licencia de terceros; el nuestro llegará en la fase 2 con WSOLA propio |
+| EQ, filtro y reverb | **no** | Siguen siendo `AudioEffect` enganchados a la sesión del `MediaPlayer`, y con el motor no suenan. Se reescriben como biquads en la fase 3 |
+| Loops y cues | **no** | Necesitan el reloj de beats único de la fase 4; hoy el `seek` cae donde cae |
+| Arranque | **peor** | djay decodifica en streaming hacia el motor; aquí se decodifica la pista entera a caché antes de sonar (1–3 s la primera vez, luego instantáneo) |
+| Memoria | **peor** | PCM en caché: unos 10 MB por minuto estéreo a 44,1 kHz. Se guardan 6 pistas y se borran las viejas |
+
+**Plan B a propósito:** el `MediaPlayer` se sigue creando y preparando para cada pista.
+Si el motor no arranca, si la pista no decodifica o si el usuario lo apaga en Ajustes →
+Sonido → *Motor de mezcla propio*, el deck suena como antes. Nada de lo que ya funcionaba
+se rompe por probar esto.
+
+**Un bug que encontraron los tests:** `PcmDecoder` escribía las muestras en big-endian
+(`DataOutputStream.writeShort`) y `PcmTrack` las leía en el orden nativo del dispositivo
+(little-endian). Sonaba a ruido blanco a plena escala. Lo cazó `PcmTrackTest` en la JVM,
+no el oído, porque ese archivo no se puede probar sin dispositivo. Corregido escribiendo
+little-endian explícito.
+
+**Pruebas automáticas:** `MixMathTest` (24 casos: curvas, saturación monótona, float→PCM)
+y `PcmTrackTest` (45 casos: cabecera, interpolación a 0,5× y 2×, rampa de ganancia,
+saltos, final de pista, archivos corruptos). Todo en JVM, dentro de `e2e\run_all.ps1`.
+
+**Sin verificar:** no hay móvil conectado por ADB, así que el motor no se ha escuchado.
+Compila, pasa las pruebas de matemática y tiene respaldo automático. El riesgo real
+(chasquidos por *underrun*, latencia, consumo) solo se afina en hardware.

@@ -195,3 +195,24 @@ final, en âA comprobarâ.
   la carpeta (librerías de djay copiadas) se ha sobrescrito con el build limpio de
   0,18 MB. `contract_checks.py` ahora verifica que **ningún** APK lleve `.so`.
 - **Estado:** corregido, suite verde.
+
+---
+
+## BUG-10 - El PCM decodificado sonaba a ruido blanco (big-endian vs little-endian)
+
+- **Severidad:** S1 dentro del motor propio (audio inservible), S4 para la app
+  porque el motor tiene respaldo y se puede apagar en Ajustes.
+- **Dónde:** `PcmDecoder.writeStereo` escribía las muestras con
+  `DataOutputStream.writeShort`, que va en **big-endian**. `PcmTrack` mapea el
+  archivo y lo lee con `ByteOrder.nativeOrder()`, que en todas las ABI de Android
+  es **little-endian**. Cada muestra salía con los bytes cambiados: 1 → 256,
+  32767 → -256.
+- **Cómo se encontró:** no por el oído, porque no hay móvil conectado, sino con
+  `e2e\PcmTrackTest`: un PCM de prueba con muestras conocidas (0, 1, 2…) reveló
+  el factor 256 exacto de un byte desplazado.
+- **Fix:** escribir little-endian explícito byte a byte (y documentarlo en
+  `PcmFormat`). El test comprueba ahora 32767 y -32768 exactos.
+- **Lección:** el formato de la caché es nuestro, pero tiene que estar escrito en
+  un solo sitio y con un test que lo lea de vuelta. Si no, el primer día que se
+  cambie un lado, el otro sigue compilando.
+- **Estado:** corregido, `PcmTrackTest` 45/45 en verde.

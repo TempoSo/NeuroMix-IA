@@ -76,3 +76,37 @@
   paridad 100/100.
 - Sin verificar en dispositivo: no hay ADB conectado. MIDI BLE y USB solo se han
   probado contra el compilador y el parser; falta hardware real.
+
+---
+
+## Motor de mezcla propio, fase 1
+
+- Decisión: **replicar, no copiar**. Se reescribe el trozo que en djay vive en C++,
+  sin `.so` ni librerías licenciadas (élastique de zplane, Turnado de Sugar Bytes).
+- `MixMath.java`: curvas del crossfader (energía constante, lineal, corte),
+  saturación suave con rodilla en 0,85 y paso a PCM de 16 bits.
+- `PcmFormat.java`: formato de la caché (`NMX1`, cabecera de 20 bytes, PCM
+  estéreo 16 bits little-endian). Sin imports de Android para poder probarlo.
+- `PcmDecoder.java`: `MediaExtractor` + `MediaCodec` a PCM en caché, con
+  cabecera provisional, `.part` y borrado del archivo si falla. Límite de 6
+  pistas en caché.
+- `PcmTrack.java`: archivo mapeado en memoria, remuestreo lineal y rampa de
+  ganancia por bloque (arranque y parada sin chasquido).
+- `MixEngine.java`: **un** `AudioTrack` en stream a 44,1 kHz y **un** hilo de
+  audio (`THREAD_PRIORITY_URGENT_AUDIO`) que suma los dos decks en coma flotante,
+  aplica la saturación y escribe bloques de 512 frames.
+- `DeckView`: decodifica en segundo plano al cargar; el deck usa el motor cuando
+  el PCM está listo y hereda la posición del `MediaPlayer` la primera vez.
+  `play`, `pause`, `seek`, posición, duración, tempo y ganancia tienen rama
+  propia. `refresh` mueve onda y plato con el reloj del motor.
+- `MainActivity`: crea el motor, lo engancha a los dos decks, atiende el fin de
+  pista y lo suelta en `onDestroy`. Nuevo ajuste en **Sonido**:
+  *Motor de mezcla propio* (ON por defecto, se puede apagar para comparar).
+- Bugs propios cazados por los tests: mezcla en escala 16 bits en vez de −1..1
+  (corregido normalizando en `PcmTrack`) y BUG-10, big-endian contra
+  little-endian.
+- Suite: **MixMathTest 24/24** + **PcmTrackTest 45/45**, enganchados a
+  `e2e\run_all.ps1`; paridad 100/100 con 39 features.
+- Ambos APK recompilados (0,22 MB, sin `.so`).
+- Sin verificar en dispositivo: el motor no se ha escuchado. Compila, la
+  matemática está probada y tiene respaldo automático al `MediaPlayer`.
