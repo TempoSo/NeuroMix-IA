@@ -21,6 +21,8 @@ final class PcmTrack {
 
     private final ShortBuffer pcm;
     private final Wsola wsola;
+    /** Cadena de efectos propia (fase 3): EQ, filtro y reverb. */
+    private final DeckFx fx;
     /** Posición fraccionaria en frames de la fuente. */
     private double pos;
     private float gain;
@@ -28,17 +30,25 @@ final class PcmTrack {
     private volatile boolean keyLock = true;
     /** Pide al hilo de audio que resincronice el WSOLA por un seek o un cambio. */
     private volatile boolean stretchDirty = true;
+    /** Pide limpiar el estado de los filtros (seek o pista nueva). */
+    private volatile boolean fxDirty = true;
     /** Estado del hilo de audio: si la última llamada pasó por WSOLA. */
     private boolean stretching;
     /** Tempo realmente aplicado, acercándose al pedido sin saltos. */
     private double appliedStep = 1.0;
-    private float[] stretchBuf;
+    private float[] rawBuf;
 
     private PcmTrack(int rate, long frames, ShortBuffer pcm) {
         this.rate = rate;
         this.frames = frames;
         this.pcm = pcm;
         this.wsola = new Wsola(pcm, frames);
+        this.fx = new DeckFx(rate);
+    }
+
+    /** Cadena de efectos del deck: EQ, filtro y reverb. */
+    DeckFx fx() {
+        return fx;
     }
 
     /** Devuelve null si el archivo no se puede mapear. */
@@ -91,6 +101,7 @@ final class PcmTrack {
         if (frame > frames - 2) frame = Math.max(0, frames - 2);
         pos = frame;
         stretchDirty = true;
+        fxDirty = true;
     }
 
     boolean atEnd() {
@@ -125,48 +136,58 @@ final class PcmTrack {
      * no: se estira con {@link Wsola}. Sin key lock (o a tempo normal) es un
      * remuestreo lineal, que sube el tono con la velocidad.
      *
+     * La cadena de efectos (EQ, filtro, reverb) se aplica a las muestras antes
+     * de la ganancia, así que el fader del deck también baja la cola del
+     * reverb, igual que en un mezclador de verdad.
+     *
      * Devuelve false cuando la pista se ha terminado dentro del bloque.
      */
     boolean render(float[] mix, int count, double step, float targetGain) {
+        if (rawBuf == null || rawBuf.length < count * 2) {
+            rawBuf = new float[count * 2];
+        }
+        if (fxDirty) {
+            fxDirty = false;
+            fx.reset();
+        }
+        int n;
         // Con key lock, el WSOLA manda incluso a 1.0: si se saltara a la rama
         // lineal al volver al tempo original, el estado se reiniciaria y la
         // union dejaria el fade-in de la ventana (un escalon audible).
         boolean stretch = keyLock && step >= Wsola.MIN_STEP && step <= Wsola.MAX_STEP;
-        if (stretch) return renderStretch(mix, count, step, targetGain);
-        stretching = false;
-        return renderPlain(mix, count, step, targetGain);
+        if (stretch) {
+            n = renderStretch(rawBuf, count, step);
+        } else {
+            stretching = false;
+            n = renderPlain(rawBuf, count, step);
+        }
+        if (n > 0) fx.process(rawBuf, n);
+        applyGain(mix, rawBuf, n, count, targetGain);
+        return n >= count;
     }
 
     /** Remuestreo lineal: rápido, exacto a tempo 1.0 y cambia el tono. */
-    private boolean renderPlain(float[] mix, int count, double step, float targetGain) {
-        float g = gain;
-        float dg = (targetGain - g) / Math.max(1, count);
+    private int renderPlain(float[] out, int count, double step) {
         double p = pos;
-        boolean finished = false;
+        int n = 0;
         for (int i = 0; i < count; i++) {
             int f = (int) p;
-            if (f + 1 >= frames) {
-                finished = true;
-                break;
-            }
+            if (f + 1 >= frames) break;
             float frac = (float) (p - f);
             int base = f * 2;
             // Normaliza a -1..1 al vuelo: el motor mezcla en coma flotante.
-            float l = (pcm.get(base) * (1f - frac) + pcm.get(base + 2) * frac) * (1f / 32768f);
-            float r = (pcm.get(base + 1) * (1f - frac) + pcm.get(base + 3) * frac) * (1f / 32768f);
-            g += dg;
-            mix[i * 2] += l * g;
-            mix[i * 2 + 1] += r * g;
+            out[i * 2] = (pcm.get(base) * (1f - frac) + pcm.get(base + 2) * frac) * (1f / 32768f);
+            out[i * 2 + 1] = (pcm.get(base + 1) * (1f - frac) + pcm.get(base + 3) * frac) * (1f / 32768f);
             p += step;
+            n++;
         }
-        gain = g;
         pos = p;
-        if (finished) pos = frames - 1;
-        return !finished;
+        if (n < count) pos = frames - 1;
+        return n;
     }
 
     /** WSOLA: misma duración por frame, tono constante. */
-    private boolean renderStretch(float[] mix, int count, double step, float targetGain) {
+    private int renderStretch(float[] out, int count, double step) {
         if (!stretching || stretchDirty) {
             wsola.seek(Math.round(pos));
             // Arranque limpio (play o seek): el tempo entra tal cual.
@@ -180,24 +201,27 @@ final class PcmTrack {
             // fader rapido.
             appliedStep = step;
         }
-        if (stretchBuf == null || stretchBuf.length < count * 2) {
-            stretchBuf = new float[count * 2];
+        int n = wsola.render(out, count, appliedStep);
+        pos = wsola.position();
+        if (n < count) {
+            pos = frames - 1;
         }
-        int n = wsola.render(stretchBuf, count, appliedStep);
+        return n;
+    }
+
+    /**
+     * Rampa de ganancia y suma al búfer de mezcla. Se recorre solo lo escrito:
+     * cuando la pista acaba a mitad de bloque, el resto del búfer no existe.
+     */
+    private void applyGain(float[] mix, float[] raw, int n, int count, float targetGain) {
         float g = gain;
         float dg = (targetGain - g) / Math.max(1, count);
         for (int i = 0; i < n; i++) {
             g += dg;
-            mix[i * 2] += stretchBuf[i * 2] * g;
-            mix[i * 2 + 1] += stretchBuf[i * 2 + 1] * g;
+            mix[i * 2] += raw[i * 2] * g;
+            mix[i * 2 + 1] += raw[i * 2 + 1] * g;
         }
         gain = g;
-        pos = wsola.position();
-        if (n < count) {
-            pos = frames - 1;
-            return false;
-        }
-        return true;
     }
 
     /** Deja el estado listo para volver a sonar desde el principio. */
@@ -205,6 +229,7 @@ final class PcmTrack {
         pos = 0;
         gain = 0f;
         stretchDirty = true;
+        fxDirty = true;
     }
 
     void setGainImmediate(float value) {

@@ -526,4 +526,54 @@ fases de UI del README), y eso hizo que el cierre del vocoder se anotara como
 - `AGENTS.md` apunta al roadmap para que ningun agente vuelva a inventarse la
   numeracion.
 
+### Version 1.5 - Fase 3 cerrada: EQ, filtro y reverb dentro del motor
 
+BUG-18 venia de la fase 1: con el motor propio encendido, el audio sale del
+`AudioTrack` de `MixEngine` y el `MediaPlayer` esta en pausa, asi que los
+`AudioEffect` de su sesion (`Equalizer`, `BassBoost`, `PresetReverb`) no
+procesaban nada. Los tres botones de FX no sonaban: no hacian nada.
+
+Lo que se escribio:
+
+- `Biquad.java`: forma directa I con coeficientes RBJ (low shelf, high shelf,
+  peaking, LP/HP de 12 dB/oct con Q). Estado por canal, `identity()` para el
+  camino neutro y guarda de estabilidad: si un coeficiente sale del circulo
+  unidad, el filtro vuelve a identidad en vez de dispararse.
+- `DeckFx.java`: EQ de 3 bandas (estante 120 Hz, campana 1 kHz, estante 8 kHz),
+  `BASS` (+8 dB en 100 Hz), preset del boton `EQ` (clasico +4/-3/+4, isolator
+  +6/-6/+6), filtro LP con barrido 18 kHz -> 180 Hz y Q segun la resonancia de
+  Ajustes, y reverb. Parametros volatiles y `generation`: los coeficientes se
+  recalculan al principio del bloque solo si cambio algo.
+- `SchroederReverb.java`: 4 combs (29,7 / 37,1 / 41,1 / 43,7 ms) + 2 allpass
+  (5,0 / 1,7 ms), realimentacion 0,73, amortiguacion en el lazo y rampa de
+  30 ms al encender/apagar para no chasquear.
+- `PcmTrack.render`: ahora genera a un bufer crudo, aplica la cadena y despues
+  la ganancia del deck (el fader tambien baja la cola del reverb). `seekMs` y
+  `rewind` limpian filtros y cola.
+- `DeckView`: `setEqBand`, `setFilter`, `setReverb`, `setFx`, `setEqTypeIndex` y
+  `setFilterResonance` mueven la cadena real; al cargar PCM se copia el estado
+  con `pushFx()`. Los `AudioEffect` de Android se quedan como plan B para
+  cuando el deck cae al `MediaPlayer`.
+- `AutomixController`: `resetTransitionFx()` al empezar y al acabar cada
+  transicion, y tambien al detener. Antes el deck que salia se recargaba con el
+  EQ/filtro/reverb de la transicion puestos.
+
+Medida (`FxChainTest`, 27 casos, JVM):
+
+- Cadena neutra: salida identica a la entrada bit a bit (ruido, 4096 frames).
+- Bandas: +6 dB en graves a 30 Hz (±0,6), +6 dB en medios a 1 kHz (±0,5),
+  -6 dB en agudos a 16 kHz (±0,8), sin tocar las otras bandas.
+- Filtro cerrado (fuerza 1000, Q alta): 5 kHz por debajo de -18 dB y los 100 Hz
+  intactos (realza menos de 3 dB por la resonancia, como un filtro de DJ).
+- BASS: +8 dB a 30 Hz y nada a 4 kHz. Preset clasico e isolator en su curva.
+- Reverb: deja cola, no se dispara, `reset()` la deja en silencio exacto y la
+  senal mojada difiere de la seca.
+- Parametros extremos (todo a tope, reverb, filtro cerrado): todo finito y
+  acotado, sin NaN ni desbocarse.
+
+Suite completa en verde: 35 casos de Automix, 27 de FX y el resto de tests JVM,
+33 comprobaciones de artefactos/paridad, 100/100.
+
+Limite honesto: sin ADB no se puede oir si cruje al mover el mando ni medir la
+latencia percibida. Queda **sin verificar en dispositivo** hasta que el usuario
+pruebe los tres botones con una pista sonando.

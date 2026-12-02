@@ -96,6 +96,10 @@ final class DeckView extends LinearLayout {
     boolean eqTypeIsolator = false;
     boolean keyLock = true; // djay: key lock activo por defecto
     int filterResonance = 2; // 0=Bajo, 1=Medio, 2=Alto
+    /** EQ de 3 bandas en dB; 0 = plano. Lo mueve también el Automix. */
+    private final int[] eqBands = new int[3];
+    private boolean filterOn;
+    private int filterStrength;
     private boolean compact;
     /** Estado del MediaPlayer: true tras onPrepared (prepareAsync terminó). */
     private boolean prepared;
@@ -372,7 +376,10 @@ final class DeckView extends LinearLayout {
                         if (uri != u) return; // se cargó otra pista mientras decodificaba
                         pcm = decoded;
                         engineSynced = false;
-                        if (decoded != null) decoded.setKeyLock(keyLock);
+                        if (decoded != null) {
+                            decoded.setKeyLock(keyLock);
+                            pushFx(decoded);
+                        }
                         if (engine != null) engine.setPcm(engineSlot(), decoded);
                         Log.d("NeuroMix", "decode " + id + " ok=" + (decoded != null)
                                 + (decoded == null ? "" : " sec=" + (int) decoded.durationSec()));
@@ -867,6 +874,7 @@ final class DeckView extends LinearLayout {
     void setEqTypeIndex(int idx) {
         // 0 = Clasico, 1 = Isolator
         eqTypeIsolator = (idx == 1);
+        if (pcm != null) pcm.fx().setEqType(idx);
         applyFx();
     }
     void setKeyLock(boolean on) {
@@ -880,6 +888,7 @@ final class DeckView extends LinearLayout {
 
     void setFilterResonance(int resonance) {
         filterResonance = resonance;
+        if (pcm != null) pcm.fx().setFilter(filterOn, filterStrength, resonance);
     }
 
     void setAutomixRange(float start, float end, float transition) {
@@ -897,11 +906,22 @@ final class DeckView extends LinearLayout {
 
     double cueSec() { return cueSec; }
 
-    /** Efectos propios apoyados en los AudioEffect públicos de Android. */
+    /**
+     * Efectos del deck. Con el motor propio van dentro de la cadena de audio
+     * ({@link DeckFx}); el {@code MediaPlayer} queda como plan B y ahí sí se
+     * usan los {@code AudioEffect} del sistema.
+     */
     void setFx(String type, boolean on) {
-        if ("BASS".equals(type)) fxBass = on;
-        else if ("EQ".equals(type)) fxEq = on;
-        else if ("REVERB".equals(type)) fxReverb = on;
+        if ("BASS".equals(type)) {
+            fxBass = on;
+            if (pcm != null) pcm.fx().setBass(on);
+        } else if ("EQ".equals(type)) {
+            fxEq = on;
+            if (pcm != null) pcm.fx().setEqPreset(on);
+        } else if ("REVERB".equals(type)) {
+            fxReverb = on;
+            if (pcm != null) pcm.fx().setReverb(on);
+        }
         applyFx();
     }
 
@@ -952,9 +972,14 @@ final class DeckView extends LinearLayout {
         }
     }
 
-    /** Ajusta la ganancia de una banda del ecualizador (0..numberOfBands-1). */
+    /** Ajusta la ganancia de una banda del ecualizador (-18..+18 dB). */
     void setEqBand(int band, int gain) {
-        if (equalizer == null) applyFx();
+        if (band >= 0 && band < eqBands.length) {
+            eqBands[band] = gain;
+            if (pcm != null) pcm.fx().setBand(band, gain);
+        }
+        // Plan B: el ecualizador del sistema sobre el MediaPlayer.
+        applyFx();
         if (equalizer == null) return;
         try {
             if (band < 0 || band >= equalizer.getNumberOfBands()) return;
@@ -963,9 +988,16 @@ final class DeckView extends LinearLayout {
         }
     }
 
-    /** Activa/desactiva el filtro (BassBoost) con fuerza variable. */
+    /**
+     * Filtro de barrido: strength 0 = abierto, 1000 = casi cerrado. Lo usa el
+     * Automix (estilo FILTRO) y el ajuste de resonancia de Ajustes.
+     */
     void setFilter(boolean on, int strength) {
-        if (bassBoost == null) applyFx();
+        filterOn = on;
+        filterStrength = Math.max(0, Math.min(1000, strength));
+        if (pcm != null) pcm.fx().setFilter(filterOn, filterStrength, filterResonance);
+        // Plan B: BassBoost sobre el MediaPlayer.
+        applyFx();
         if (bassBoost == null) return;
         try {
             bassBoost.setEnabled(on);
@@ -980,14 +1012,30 @@ final class DeckView extends LinearLayout {
         }
     }
 
-    /** Activa/desactiva el reverb. */
+    /** Activa/desactiva el reverb del deck. */
     void setReverb(boolean on) {
-        if (reverb == null) applyFx();
+        fxReverb = on;
+        if (pcm != null) pcm.fx().setReverb(on);
+        // Plan B: PresetReverb sobre el MediaPlayer.
+        applyFx();
         if (reverb == null) return;
         try {
             reverb.setEnabled(on);
         } catch (Exception ignored) {
         }
+    }
+
+    /** Copia el estado de los mandos de FX al PCM recién decodificado. */
+    private void pushFx(PcmTrack track) {
+        DeckFx f = track.fx();
+        f.setEqType(eqTypeIsolator ? 1 : 0);
+        f.setBand(0, eqBands[0]);
+        f.setBand(1, eqBands[1]);
+        f.setBand(2, eqBands[2]);
+        f.setBass(fxBass);
+        f.setEqPreset(fxEq);
+        f.setFilter(filterOn, filterStrength, filterResonance);
+        f.setReverb(fxReverb);
     }
 
     void updateInfo() {

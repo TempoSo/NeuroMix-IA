@@ -282,8 +282,24 @@ final class AutomixController {
         handler.removeCallbacks(transitionStep);
         host.setAutoGain("A", 1f);
         host.setAutoGain("B", 1f);
+        resetTransitionFx();
         host.action("AUTOMIX DETENIDO");
         host.status("Automix detenido.");
+    }
+
+    /**
+     * Los FX de una transición (EQ, filtro, reverb) no pueden quedarse pegados:
+     * el deck que sale se recarga y sonaría filtrado o con cola de reverb.
+     */
+    private void resetTransitionFx() {
+        for (int i = 0; i < 2; i++) {
+            String deck = i == 0 ? "A" : "B";
+            host.setEqBand(deck, 0, 0);
+            host.setEqBand(deck, 1, 0);
+            host.setEqBand(deck, 2, 0);
+            host.setFilter(deck, false, 0);
+            host.setReverb(deck, false);
+        }
     }
 
     void tick() {
@@ -477,6 +493,10 @@ final class AutomixController {
                 "IA: %.0f BPM · %s · ganancia ×%.2f · cross %d → %d",
                 targetBpm, durationLabel(), gain, from, to));
 
+        // Cada transición empieza con los mandos de FX limpios, por si la
+        // anterior se canceló a medias.
+        resetTransitionFx();
+
         transitionStart = System.currentTimeMillis();
         transitionFrom = from;
         transitionTo = to;
@@ -572,6 +592,7 @@ final class AutomixController {
         host.setCross(transitionTo);
         host.setAutoGain("A", 1f);
         host.setAutoGain("B", 1f);
+        resetTransitionFx();
         if (activeStyle == 6 || activeStyle == 7 || activeStyle == 8) {
             host.setTempo(current, transitionStartTempo);
         }

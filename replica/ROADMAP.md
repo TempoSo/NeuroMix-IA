@@ -27,8 +27,8 @@ Hay tres numeraciones distintas y ninguna estaba centralizada:
 UI, se dice explícitamente ("Automix fase 2", "UI fase 4").
 
 Aviso de nomenclatura: el commit `4c058f6` dice "fase 3 cerrada" y se refiere al
-**vocoder de fase (experimento 2.3)**. La **fase 3 del plan (biquads)** no se ha
-tocado. Ya está corregido en `build-log.md`.
+**vocoder de fase (experimento 2.3)**. La **fase 3 del plan (biquads)** se hizo
+después, en la 1.5. Ya está corregido en `build-log.md`.
 
 ---
 
@@ -42,7 +42,7 @@ tocado. Ya está corregido en `build-log.md`.
 | **2.1** | Calidad del estirado: ventana larga y protección de ataques | **hecho** (1.2.1) | medida espectral + kit de escucha |
 | **2.2** | Rizado a la frecuencia de hop: solape del 75 % | **hecho** (1.2.2) | medida en música real |
 | **2.3** | Vocoder de fase como sustituto del WSOLA | **cerrado, no se porta** | kit 01–05 + 1–1,6 dB peor de media |
-| **3** | **Biquads propios: EQ de 3 bandas, filtro y reverb** | **PENDIENTE** | — |
+| **3** | **Biquads propios: EQ de 3 bandas, filtro y reverb** | **hecho** (1.5, sin verificar de oído) | `FxChainTest` 27 casos |
 | **4** | **Reloj de beats único: loops y cues por muestra** | **PENDIENTE** | — |
 
 Fase 2.3 cerrada con la escucha del usuario delante: a 0,8× WSOLA y vocoder casi
@@ -54,30 +54,41 @@ referencia, fuera de la app.
 
 ## 3. Lo que duele ahora, por orden
 
-### 1. Fase 3 — biquads (siguiente)
+### 1. Fase 3 — biquads (hecha en la 1.5, pendiente de oído)
 
-**Por qué ahora:** el motor propio viene **encendido por defecto** desde la 1.1,
-y el EQ, el filtro y el reverb siguen enganchados a la sesión del `MediaPlayer`
-(`DeckView.applyFx`). En modo motor el `MediaPlayer` está en pausa, así que **los
-tres botones no hacen nada**. No es que suenen mal: no suenan. Ver BUG-18.
+**Por qué hacía falta:** el motor propio viene **encendido por defecto** desde la
+1.1, y el EQ, el filtro y el reverb estaban enganchados a la sesión del
+`MediaPlayer` (`DeckView.applyFx`). En modo motor el `MediaPlayer` está en pausa,
+así que **los tres botones no hacían nada**. No es que sonaran mal: no sonaban.
+Era BUG-18.
 
-Qué hay que escribir:
+Qué se escribió:
 
-- `Biquad`: directo, con coeficientes RBJ (low shelf, high shelf, peaking, LP/HP
-  de 12 dB/oct con Q). Estado por canal.
-- `DeckChain`: EQ de 3 bandas en cascada + filtro (LP/HP con barrido) aplicado
-  **dentro** de `PcmTrack.render`, antes de la ganancia.
-- Reverb: `PresetReverb` no sirve fuera del `MediaPlayer`; un Schroeder corto
-  (4 combs + 2 allpass) es suficiente para lo que hace el botón.
-- Los FX de sistema se dejan como plan B cuando el deck cae al `MediaPlayer`.
+- `Biquad`: forma directa I, coeficientes RBJ (low shelf, high shelf, peaking,
+  LP/HP de 12 dB/oct con Q), estado por canal y guarda de estabilidad (si los
+  coeficientes se salen del círculo unidad, vuelve a identidad).
+- `DeckFx`: EQ de 3 bandas (estante 120 Hz, campana 1 kHz, estante 8 kHz),
+  botón `BASS` (estante +8 dB en 100 Hz), preset del botón `EQ` (clásico
+  +4/−3/+4 y isolator +6/−6/+6), filtro LP con barrido 18 kHz → 180 Hz y Q
+  según la resonancia de Ajustes, y reverb.
+- `SchroederReverb`: 4 combs (29,7 / 37,1 / 41,1 / 43,7 ms) + 2 allpass
+  (5,0 / 1,7 ms), mezcla 30 % y rampa de 30 ms para no chasquear.
+- Todo va dentro de `PcmTrack.render`: se genera a un búfer crudo, se procesa
+  con FX y después se aplica la ganancia del deck. A EQ plano y sin filtro ni
+  reverb la cadena es **identidad exacta** (bit a bit).
+- `seekMs` y `rewind` limpian el estado de los filtros y la cola del reverb.
+- El Automix resetea EQ, filtro y reverb al empezar y al acabar cada transición
+  (antes se quedaban puestos y el deck recargado sonaba filtrado).
+- Los `AudioEffect` de Android siguen ahí como plan B cuando el deck cae al
+  `MediaPlayer`.
 
-Qué lo prueba la suite: respuesta en frecuencia medida con ruido (FFT) dentro de
-±1 dB de la curva pedida, estabilidad con coeficientes extremos, y que a EQ plano
-la salida sea **idéntica** a la entrada (bit a bit, para no meter coloración).
+Qué lo prueba la suite: `FxChainTest` mide la respuesta con senos (cada banda
+en su frecuencia, filtro cerrado, preset, BASS), comprueba la identidad exacta
+a cadena neutra, la cola del reverb, que `reset()` la limpia y que con
+parámetros extremos todo sigue finito y acotado.
 
-Límite honesto: sin ADB no puedo oír si cruje al mover el mando. Los biquads son
-estables por construcción, pero la verificación de oído la tiene que hacer el
-usuario.
+Límite honesto: sin ADB no puedo oír si cruje al mover el mando. La verificación
+de oído (tres botones con una pista sonando) la tiene que hacer el usuario.
 
 ### 2. Fase 4 — reloj de beats, loops y cues
 
@@ -105,7 +116,8 @@ hot cues múltiples (4–8 por deck), beat jump y quantize.
 | Mezcla, tempo, key lock, grabación | **verificado** con grabaciones del usuario |
 | BUG-17 (48 kHz a 44,1 kHz) | **verificado**: velocidad 1,00000, correlación 0,995–0,997 |
 | BUG-16 (reintento de carga) | **sin verificar**: falta cargar varias pistas seguidas |
-| Fase 3 y 4 | no existen todavía |
+| Fase 3 (EQ, filtro, reverb) | **sin verificar de oído**: los tres botones con una pista sonando |
+| Fase 4 | no existe todavía |
 
 Sin ADB, todo lo que no sea medible por archivo (crujidos, latencia, respuesta
 al tacto) queda marcado como **no verificado** hasta que el usuario lo pruebe.

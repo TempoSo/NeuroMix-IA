@@ -17,8 +17,8 @@ Estado de las fases del motor: `replica/ROADMAP.md`.
 | `gen_play_delay` | Retraso de reproducción |
 | `gen_pause_delay` | Retraso de pausa |
 | `snd_line_curve` | Linefader curva |
-| `snd_eq` | Tipo de ecualizador (parcial: no hay kill real; en modo motor no actúa, BUG-18) |
-| `snd_filter` | Resonancia del filtro (en modo motor no actúa, BUG-18) |
+| `snd_eq` | Tipo de ecualizador (parcial: no hay kill real; ya actúa en modo motor desde 1.5) |
+| `snd_filter` | Resonancia del filtro (ya actúa en modo motor desde 1.5) |
 | `snd_fx_route` | Ruta FX (guardado; los FX de Android no son pre/post) |
 | `snd_autogain` | Gain Automático |
 | `snd_limiter` | Limitador (es un clamp a 0.9, no un limitador real) |

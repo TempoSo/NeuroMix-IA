@@ -29,6 +29,9 @@ public final class AutomixLogicTest {
         final Map<String, Double> energy = new HashMap<String, Double>();
         final Map<String, Integer> tempo = new HashMap<String, Integer>();
         final Set<String> playing = new HashSet<String>();
+        final Map<String, Integer> eq = new HashMap<String, Integer>();
+        final Map<String, Boolean> filter = new HashMap<String, Boolean>();
+        final Map<String, Boolean> reverb = new HashMap<String, Boolean>();
         final List<String> actions = new ArrayList<String>();
         int cross;
         boolean decksReady = true;
@@ -55,9 +58,11 @@ public final class AutomixLogicTest {
         public void setCross(int value) { cross = Math.max(0, Math.min(100, value)); }
         public void setTempo(String id, int pct) { tempo.put(id, pct); }
         public void setAutoGain(String id, float gain) { }
-        public void setEqBand(String id, int band, int gain) { }
-        public void setFilter(String id, boolean on, int strength) { }
-        public void setReverb(String id, boolean on) { }
+        public void setEqBand(String id, int band, int gain) {
+            eq.put(id + band, gain);
+        }
+        public void setFilter(String id, boolean on, int strength) { filter.put(id, on); }
+        public void setReverb(String id, boolean on) { reverb.put(id, on); }
         public void seek(String id, double sec) { lastSeek = sec; }
         public void play(String id) { playing.add(id); }
         public void pause(String id) { playing.remove(id); }
@@ -120,6 +125,7 @@ public final class AutomixLogicTest {
 
     public static void main(String[] args) {
         manualTransition();
+        fxResetAfterTransition();
         stopDuringTransition();
         tempoRangeClamp();
         autoSyncOff();
@@ -156,6 +162,32 @@ public final class AutomixLogicTest {
                 String.valueOf(h.markPlayed));
         check("F02 deck B al mando", h.allActions().contains("Deck B al mando"),
                 h.allActions());
+    }
+
+    /**
+     * Al acabar una transición con EQ, filtro o reverb, los mandos vuelven a
+     * cero. Si no, el deck que sale se recarga y la siguiente pista suena
+     * filtrada o con cola.
+     */
+    private static void fxResetAfterTransition() {
+        FakeHost h = host();
+        h.position.put("A", 95.0);
+        Handler handler = new Handler();
+        AutomixController c = new AutomixController(h, handler);
+
+        c.setStyle(1); // EQ
+        c.performOnce();
+        rewindTransition(c);
+        handler.drain();
+
+        check("F07 EQ vuelve a plano en A", h.eq.get("A0") == 0 && h.eq.get("A1") == 0
+                && h.eq.get("A2") == 0, h.eq.toString());
+        check("F07 EQ vuelve a plano en B", h.eq.get("B0") == 0 && h.eq.get("B1") == 0
+                && h.eq.get("B2") == 0, h.eq.toString());
+        check("F07 filtro apagado", !Boolean.TRUE.equals(h.filter.get("A"))
+                && !Boolean.TRUE.equals(h.filter.get("B")), h.filter.toString());
+        check("F07 reverb apagado", !Boolean.TRUE.equals(h.reverb.get("A"))
+                && !Boolean.TRUE.equals(h.reverb.get("B")), h.reverb.toString());
     }
 
     private static void stopDuringTransition() {

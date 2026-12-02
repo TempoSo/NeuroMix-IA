@@ -481,12 +481,16 @@ Pairs of numbers (medidos con el mismo test):
   `MediaPlayer` como plan B.
 - **No es un fallo de la 1.4:** viene desde la fase 1, pero no se noto porque
   los decks seguian usando el `MediaPlayer` cuando el motor fallaba.
-- **Arreglo:** fase 3 del motor (`replica/ROADMAP.md`): biquads propios dentro
-  de `PcmTrack.render`, EQ de 3 bandas en cascada, filtro LP/HP y un reverb
-  corto de Schroeder. Los `AudioEffect` de sistema se quedan solo para el
-  camino del `MediaPlayer`.
-- **Estado:** abierto. Sin verificar en dispositivo (es un "no hace nada", se
-  comprueba moviendo el mando con una pista sonando).
+- **Arreglo:** hecho en la 1.5. La fase 3 del motor (`replica/ROADMAP.md`) mete
+  `Biquad` + `DeckFx` dentro de `PcmTrack.render` (antes de la ganancia):
+  EQ de 3 bandas, filtro LP con barrido y `SchroederReverb`. `DeckView` empuja
+  el estado de los tres botones a esa cadena al cargar PCM. Los `AudioEffect`
+  de sistema se quedan solo para el camino del `MediaPlayer`.
+  Extra: el Automix resetea EQ/filtro/reverb al empezar y al acabar cada
+  transición; antes se quedaban puestos en el deck recargado.
+- **Estado:** **arreglado, sin verificar de oído**. La suite mide la respuesta
+  (`FxChainTest`, 27 casos) y la cadena neutra es identidad bit a bit, pero si
+  cruje al mover el mando solo se sabe con el móvil y una pista sonando.
 
 ## BUG-19 - La app suena 3,0 dB por debajo del original (no es un bug)
 
