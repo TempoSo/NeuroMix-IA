@@ -381,6 +381,51 @@ ventana y salto por banda, sembrar la fase en los ataques sin borrar el ataque,
 y aun asi cuesta mas CPU. No compensa para una diferencia que la escucha
 describio como sutil. Fase 3 queda aparcada con esta medida delante.
 
+> Ojo: los numeros de esta tabla salieron con dos fallos en el prototipo (fase
+> en unidades equivocadas y borde sin suelo de normalizacion). Valen como
+> historia, no como medida. La medida buena esta en la seccion siguiente.
+
+### Version 1.3 - el prototipo de vocoder tenia dos fallos (corregidos)
+
+Al revisarlo para decidir si se portaba a Java aparecieron dos errores que
+hacian que el vocoder pareciera mucho peor de lo que es:
+
+1. **Fase en unidades equivocadas.** `expected` es el avance de fase por hop de
+   *analisis*, no una frecuencia; al multiplicarlo por el hop de sintesis se
+   giraba cada bin de mas. Ahora el avance se escala con `hs / HA`. Prueba de
+   que quedo bien: pasando la senal a step = 1,00 la reconstruccion es exacta
+   (correlacion 1,000 con el original, mismo rms).
+2. **Borde sin suelo.** La ventana de Hann vale cero en los extremos y la
+   division por `norm` amplificaba el error: picos de +48 dB en la primera y
+   ultima muestra que, al normalizar el WAV, hundian el fichero entero 11 dB.
+   Ahora `norm` tiene suelo de 1e-3 y los picos quedan en −0,8 dB como mucho.
+
+Con el prototipo arreglado se midio otra vez sobre **dos pistas reales** (las
+que subio el usuario para las pruebas), 10 s del tramo mas percusivo de cada
+una, todo al mismo nivel (−20 dBFS):
+
+| pista / motor | rms | pico | ataques | desvio por tercio de octava |
+|---|---|---|---|---|
+| 0942 original | −20,0 | −14,2 | 2,26 | — |
+| 0942 WSOLA 0,80 | −20,0 | −13,9 | 2,36 | media −0,40 (min −0,98, max +0,17) |
+| 0942 vocoder 0,80 | −20,0 | −11,4 | 2,37 | media −0,92 (min −3,15, max +2,51) |
+| 0942 WSOLA 1,20 | −20,0 | −14,0 | 2,22 | media −0,27 (min −0,78, max +0,95) |
+| 0942 vocoder 1,20 | −20,0 | −11,7 | 2,35 | media −1,36 (min −4,50, max +0,96) |
+| 0731 original | −20,0 | −9,6 | 2,71 | — |
+| 0731 WSOLA 0,80 | −20,0 | −9,2 | 1,93 | media −0,11 (min −0,85, max +0,61) |
+| 0731 vocoder 0,80 | −20,0 | −8,4 | 1,93 | media −1,60 (min −8,65, max +1,96) |
+| 0731 WSOLA 1,20 | −20,0 | −9,4 | 2,57 | media −0,01 (min −0,59, max +0,75) |
+| 0731 vocoder 1,20 | −20,0 | −7,8 | 2,97 | media −1,51 (min −8,94, max +5,52) |
+
+El vocoder ya no pierde 4,8 dB: pierde entre 0,9 y 1,6 dB de media, pero en la
+pista percusiva se come **hasta 9 dB en un tercio de octava** (parciales que se
+cancelan al solapar). El WSOLA se queda dentro de 0,4 dB en las dos.
+
+Para decidir sin numeros se genera `tools/listen_kit.py`: corta el tramo, lo
+pasa por el motor Java de verdad (`.nmx` + `RealMusicProbe`) y escribe
+original / WSOLA / vocoder a ±20 %, todo al mismo nivel, con 20 ms de fundido.
+El kit de estas dos pistas esta en `build/kit2` (13,7 MB).
+
 ### Version 1.3 - pista que no carga (BUG-16)
 
 - Reintento de apertura del `MediaPlayer` (3 intentos, 250 y 500 ms) con
