@@ -357,3 +357,38 @@ video de por medio:
 Es la primera vez que la cadena de medida no tiene codec de video: lo que mide
 esto es el motor y la fuente MP3, nada mas. Con esto BUG-14 queda cerrado en
 dispositivo.
+
+### Version 1.3 - prototipo de vocoder de fase, medido y descartado por ahora
+
+Antes de meter ~300 lineas de vocoder de fase en Java se hizo el prototipo en
+Python (`tools/pv_probe.py`: ventana 2048, salto de sintesis segun el tempo,
+bloqueo de fase por pico tipo Laroche-Dolson, reinicio de fase en los ataques)
+y se midio lo mismo que al WSOLA sobre el mismo fragmento de 20 s.
+
+| motor | rms | brillo | graves | ataques | riz 57,3 | riz 114,8 | desvio por tercio |
+|---|---|---|---|---|---|---|---|
+| original 1,00 | -20,5 | -41,7 | -7,6 | 1,81 | 11,1 | 5,4 | - |
+| WSOLA 1,20 | -20,7 | -42,2 | -7,6 | 1,96 | 6,9 | 7,8 | media -0,01 (max +8,0, min -1,1) |
+| vocoder 1,20 | -25,5 | -42,9 | -5,4 | 2,03 | 5,6 | 8,1 | media -4,8 (max +9,6, min -14,3) |
+| WSOLA 0,80 | -20,7 | -42,3 | -7,4 | 1,94 | 6,9 | 9,8 | media -0,06 (max +7,0, min -1,0) |
+| vocoder 0,80 | -22,9 | -42,0 | -7,7 | 1,92 | 7,8 | 8,1 | media -2,1 (max +8,7, min -17,6) |
+
+Conclusion: el prototipo de vocoder **pierde 4,8 dB de media a 1,2x y hasta
+14 dB en algunos tercios de octava** (cancion de parciales al solapar), y el
+WSOLA se queda a 0,01 dB de la media del original. Un vocoder bien afinado no
+tiene por que perder eso, pero afinarlo es otro proyecto: hay que decidir
+ventana y salto por banda, sembrar la fase en los ataques sin borrar el ataque,
+y aun asi cuesta mas CPU. No compensa para una diferencia que la escucha
+describio como sutil. Fase 3 queda aparcada con esta medida delante.
+
+### Version 1.3 - pista que no carga (BUG-16)
+
+- Reintento de apertura del `MediaPlayer` (3 intentos, 250 y 500 ms) con
+  `mp != player` para no gastar intentos con errores de un reproductor viejo.
+  Al fallar, si el motor propio ya tiene el PCM, el deck cambia a el y suena.
+- Aviso legible en vez del codigo `what/extra`; el codigo real va al registro.
+- `SessionLog` nuevo: `files/logs/session.log`, rotado a 256 KB, y "EXPORTAR
+  LOGS" lo añade al volcado. Sin ADB, el logcat era invisible.
+- El reintento suelta solo el `MediaPlayer`; antes un `release()` completo
+  borraba PCM, motor y cue, que es justo lo que no se debe perder.
+- Version 1.3 (versionCode 4). Motor intacto: misma suite en verde.

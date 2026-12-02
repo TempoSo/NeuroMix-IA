@@ -399,6 +399,10 @@ final class DeckView extends LinearLayout {
         host.onTrackEnded(this);
     }
 
+    /** Intentos de apertura con el reproductor de Android antes de rendirse. */
+    private static final int MAX_OPEN = 3;
+    private int openTry;
+
     void load(Uri u) {
         Log.d("NeuroMix", "deck.load id=" + id);
         release();
@@ -416,13 +420,34 @@ final class DeckView extends LinearLayout {
         engineSynced = false;
         pcm = null;
         if (engine != null) engine.setPcm(engineSlot(), null);
+        openTry = 0;
+        openPlayer(u);
+        startDecode(u);
+        updateInfo();
+        host.status(name + " cargada en deck " + id + ".");
+        host.onDeckChanged(this);
+    }
+
+    /**
+     * Abre la pista con el reproductor de Android. Si el sistema falla al
+     * prepararla se reintenta un par de veces: en pruebas reales el archivo a
+     * veces no está listo en el primer intento y el segundo va bien. Si aun así
+     * no hay manera y el motor propio ya decodificó la pista, suena el motor.
+     */
+    private void openPlayer(final Uri u) {
         player = new MediaPlayer();
+        prepared = false;
         try {
             player.setDataSource(host.activity(), u);
             player.setAudioStreamType(AudioManager.STREAM_MUSIC);
             player.setOnPreparedListener(new MediaPlayer.OnPreparedListener() {
                 public void onPrepared(MediaPlayer mp) {
                     prepared = true;
+                    if (openTry > 0) {
+                        SessionLog.write("deck" + id, "abierta al intento " + (openTry + 1)
+                                + ": " + name);
+                        host.status(name + ": abierta al intento " + (openTry + 1) + ".");
+                    }
                     applyTempo(tempo.getProgress() + tempoMin);
                     applyGain(host.crossPos());
                     applyFx();
@@ -455,20 +480,73 @@ final class DeckView extends LinearLayout {
             });
             player.setOnErrorListener(new MediaPlayer.OnErrorListener() {
                 public boolean onError(MediaPlayer mp, int what, int extra) {
-                    Log.d("NeuroMix", "deck.error id=" + id + " what=" + what + " extra=" + extra);
-                    host.toast("No se pudo reproducir " + name + " (" + what + "/" + extra + ")");
+                    // Un error del reproductor viejo no cuenta contra el nuevo.
+                    if (mp != player) return true;
+                    // Lo útil de verdad es que la pista suene, no el código de error.
+                    onOpenFailed(u, what, extra, null);
                     return true; // evita que llegue un onCompletion falso
                 }
             });
             player.prepareAsync();
-            startDecode(u);
-            updateInfo();
-            host.status(name + " cargada en deck " + id + ".");
-            host.onDeckChanged(this);
         } catch (Exception e) {
-            release();
-            host.toast("No se pudo cargar: " + e.getMessage());
+            onOpenFailed(u, 0, 0, e.getClass().getSimpleName()
+                    + (e.getMessage() == null ? "" : ": " + e.getMessage()));
         }
+    }
+
+    /**
+     * Un intento de apertura falló. Se anota (sin ADB el logcat es invisible),
+     * se reintenta y, si ya no quedan intentos, se cae al motor propio o se
+     * avisa en condiciones.
+     */
+    private void onOpenFailed(final Uri u, int what, int extra, String detail) {
+        openTry++;
+        SessionLog.write("deck" + id, "no se pudo abrir " + name
+                + " what=" + what + " extra=" + extra
+                + (detail == null || detail.isEmpty() ? "" : " (" + detail + ")")
+                + " intento " + openTry + "/" + MAX_OPEN);
+
+        // Suelta solo el reproductor: el PCM decodificado y el motor siguen vivos.
+        if (player != null) {
+            try {
+                player.reset();
+            } catch (Exception ignored) {
+            }
+            try {
+                player.release();
+            } catch (Exception ignored) {
+            }
+            player = null;
+        }
+        prepared = false;
+        showPlaying(false);
+
+        if (uri != u) return; // mientras tanto se cargó otra pista
+        if (openTry < MAX_OPEN) {
+            host.status(name + ": reintentando abrir (" + (openTry + 1) + "/" + MAX_OPEN + ")…");
+            host.handler().postDelayed(new Runnable() {
+                public void run() {
+                    if (uri != u || player != null) return;
+                    openPlayer(u);
+                }
+            }, 250L * openTry);
+            return;
+        }
+
+        if (pcm != null && engine != null && engine.available()) {
+            usingEngine = true;
+            engineSynced = false;
+            host.status(name + ": Android no pudo abrirla, suena con el motor propio.");
+            host.toast(name + ": el reproductor del sistema falló, uso el motor propio.");
+            updateInfo();
+            if (pendingPlay) {
+                pendingPlay = false;
+                play();
+            }
+            return;
+        }
+        host.toast("No se pudo abrir " + name + ". Prueba otra vez o elige otra pista.");
+        host.status(name + ": no se pudo abrir (anotado en registros).");
     }
 
     /** Carga una pista de la biblioteca y aplica su análisis si ya está listo. */

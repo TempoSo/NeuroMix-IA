@@ -401,3 +401,34 @@ Pairs of numbers (medidos con el mismo test):
 - **Estado:** corregido y medido en JVM y en escritorio con musica real.
   **Pendiente de confirmar de oido en el movil** (sin ADB hasta que el usuario
   vuelva a casa).
+
+## BUG-16 - Una pista no carga y el deck se queda mudo (aviso `(38/0)`)
+
+- **Sintoma:** al cargar la tercera pista de una sesion salta el aviso
+  `No se pudo reproducir <pista> (38/0)` y esa cancion no suena; las otras dos
+  van bien. Medido en la grabacion del 02-12 (1.2): solo hay dos bloques de
+  musica separados por 1,69 s, aunque se cargaron tres pistas.
+- **Causa:** `MediaPlayer.prepareAsync()` puede fallar la primera vez con
+  archivos que el indexador del sistema todavia no tiene listos (URI de
+  MediaStore recien escaneada, tarjeta recien montada, archivo en la nube). El
+  deck no reintentaba: un unico `onError` dejaba el reproductor muerto y el
+  deck mudo el resto de la sesion. Ademas el aviso enseñaba el codigo del
+  sistema (`what/extra`), que no le dice nada a nadie, y el fallo solo quedaba
+  en el logcat, invisible sin ADB.
+- **Arreglo:**
+  - Hasta 3 intentos de apertura, con 250 ms y 500 ms de espera entre ellos.
+    Los errores de un reproductor ya descartado se ignoran (`mp != player`),
+    para que no gasten intentos del nuevo.
+  - Si tras los 3 intentos el motor propio ya decodifico la pista, el deck
+    cambia a el y lo dice: la cancion suena igual. Si no, el aviso pasa a ser
+    legible ("No se pudo abrir X. Prueba otra vez o elige otra pista.") y el
+    codigo real queda en el registro.
+  - Al reintentar se suelta solo el `MediaPlayer`; el PCM decodificado, el
+    motor, el tempo y el cue del deck no se tocan (`release()` entero los
+    borraba, que era justo lo que no habia que hacer).
+  - Nuevo `SessionLog`: escribe en `files/logs/session.log` (rotando a
+    `session.old.log` al pasar de 256 KB) todo lo que antes solo iba al
+    logcat. "EXPORTAR LOGS" ahora añade ese archivo al final del volcado.
+- **Estado:** corregido en 1.3 (versionCode 4). **Sin verificar en
+  dispositivo:** hace falta provocar el fallo o simplemente cargar varias
+  pistas seguidas y ver que ya no se queda muda ninguna.

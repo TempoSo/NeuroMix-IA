@@ -392,6 +392,9 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
 
         Log.d("NeuroMix", "onCreate");
 
+        // Registro en archivo: sin ADB, el logcat no se puede mirar.
+        SessionLog.init(this);
+
         palette = Palette.of(this);
 
         settings = getSharedPreferences("neuromix_settings", MODE_PRIVATE);
@@ -4452,14 +4455,28 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
                             java.io.File dir = getExternalFilesDir(null);
                             if (dir == null) dir = getCacheDir();
                             java.io.File f = new java.io.File(dir, "neuromix_logcat.txt");
-                            Process p = Runtime.getRuntime().exec("logcat -d -s NeuroMix");
-                            java.io.BufferedReader r = new java.io.BufferedReader(
-                                    new java.io.InputStreamReader(p.getInputStream()));
                             StringBuilder sb = new StringBuilder();
-                            String line;
-                            while ((line = r.readLine()) != null) sb.append(line).append("\n");
-                            r.close();
-                            p.waitFor();
+                            try {
+                                Process p = Runtime.getRuntime().exec("logcat -d -s NeuroMix");
+                                java.io.BufferedReader r = new java.io.BufferedReader(
+                                        new java.io.InputStreamReader(p.getInputStream()));
+                                String line;
+                                while ((line = r.readLine()) != null) sb.append(line).append("\n");
+                                r.close();
+                                p.waitFor();
+                            } catch (Exception inside) {
+                                sb.append("(logcat no disponible: ").append(inside).append(")\n");
+                            }
+                            // El registro propio sobrevive a que el logcat se vacíe.
+                            java.io.File log = SessionLog.file();
+                            if (log != null && log.isFile()) {
+                                sb.append("\n===== session.log =====\n");
+                                java.io.FileInputStream in = new java.io.FileInputStream(log);
+                                byte[] buf = new byte[8192];
+                                int n;
+                                while ((n = in.read(buf)) > 0) sb.append(new String(buf, 0, n, "UTF-8"));
+                                in.close();
+                            }
                             java.io.FileOutputStream fos = new java.io.FileOutputStream(f);
                             fos.write(sb.toString().getBytes("UTF-8"));
                             fos.close();
