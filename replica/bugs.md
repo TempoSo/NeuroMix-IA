@@ -351,9 +351,12 @@ Pairs of numbers (medidos con el mismo test):
   - El WAV se llama `neuromix-v<version>-<fecha>.wav`: dos APK distintos
     llamados igual fue justo lo que impidio saber si una grabacion traia el
     motor nuevo o el viejo.
-- **Estado:** **corregido en 1.2**, pendiente de probar en dispositivo real (sin
-  ADB no se puede instalar ni mirar el logcat). Afecta solo a la grabacion
-  interna; no toca al motor de audio.
+- **Estado:** **corregido y verificado en dispositivo** con la 1.2. El usuario
+  grabo 3 canciones desde la app y el WAV salio entero: 299,54 s, 44,1 kHz,
+  16 bits, estereo real (L y R distintos), pico -3,0 dBFS, intro en silencio
+  digital exacto (0.0, no -80 dB: no entra microfono) y sin un solo corte dentro
+  de la musica. Solo dos huecos, los dos esperados: 20,16 s antes de pulsar play
+  y 1,69 s entre pistas.
 - **Por que importa para el motor:** con esto la app graba su propia salida en
   WAV a 44,1 kHz directamente, sin pasar por grabar pantalla ni reconvertir un
   video. La cadena de medida deja de tener un codec de video en medio.

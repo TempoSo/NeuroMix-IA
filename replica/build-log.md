@@ -332,3 +332,28 @@ y grabar era justo lo que fallaba. Se arreglo primero.
 - El archivo se llama `neuromix-v<version>-<fecha>.wav`. Dos builds llamados
   1.1 fue exactamente lo que impidio saber que motor habia en una grabacion.
 - Version subida a 1.2 (versionCode 3). Suite en verde, sin cambios en el motor.
+
+### Primera grabacion hecha por la propia app (1.2, dispositiva real)
+
+El usuario instalo la 1.2 y grabo directamente desde REC. El archivo
+`neuromix-v1.2-20261202-120613.wav` es la salida del mezclador, sin pantalla ni
+video de por medio:
+
+- 299,54 s, 44,1 kHz, 16 bits, estereo real; pico -3,0 dBFS (ni recorte);
+  intro en silencio digital exacto, asi que no entra microfono.
+- Sin un corte dentro de la musica. Los dos unicos huecos: 20,16 s antes de
+  pulsar play y 1,69 s entre pistas.
+- Un tema con el fader movido: el tempo medido por autocorrelacion de flujo
+  espectral da **121,4 BPM** (0 %), **145,6 BPM** (+19,9 %) y **96,9 BPM**
+  (-20,2 %). Justo los extremos.
+- Key lock en esos tres tramos, croma contra el tramo a 0 %: **1,000 / 0,976 /
+  0,969, giro de 0 semitonos**. Ni un cent de transposicion.
+- Rizado del motor en 4-12 kHz, por tramo: 57,34 Hz entre 4,2 y 11,1 dB y
+  114,84 Hz entre 2,1 y 10,1 dB, sin relacion con el tempo (los valores altos
+  salen igual a 0 %). En el motor viejo la linea de 57,34 Hz daba 26 dB fijos.
+- Nivel estable dentro de 1,4 dB entre 0 %, +20 % y -20 %: el estirado no toca
+  la ganancia. Cero clics en los tres tramos.
+
+Es la primera vez que la cadena de medida no tiene codec de video: lo que mide
+esto es el motor y la fuente MP3, nada mas. Con esto BUG-14 queda cerrado en
+dispositivo.
