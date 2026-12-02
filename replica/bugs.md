@@ -429,9 +429,8 @@ Pairs of numbers (medidos con el mismo test):
   - Nuevo `SessionLog`: escribe en `files/logs/session.log` (rotando a
     `session.old.log` al pasar de 256 KB) todo lo que antes solo iba al
     logcat. "EXPORTAR LOGS" ahora añade ese archivo al final del volcado.
-- **Estado:** corregido en 1.3 (versionCode 4). **Sin verificar en
-  dispositivo:** hace falta provocar el fallo o simplemente cargar varias
-  pistas seguidas y ver que ya no se queda muda ninguna.
+- **Estado:** corregido en 1.3 (versionCode 4). **Verificado en 1.5:** el usuario
+  confirmó que ya carga varias pistas seguidas sin quedarse muda ninguna.
 
 ## BUG-17 - A tempo 0 % la pista suena mas lenta y mas grave que el original
 

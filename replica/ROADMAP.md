@@ -115,7 +115,7 @@ hot cues múltiples (4–8 por deck), beat jump y quantize.
 |---|---|
 | Mezcla, tempo, key lock, grabación | **verificado** con grabaciones del usuario |
 | BUG-17 (48 kHz a 44,1 kHz) | **verificado**: velocidad 1,00000, correlación 0,995–0,997 |
-| BUG-16 (reintento de carga) | **sin verificar**: falta cargar varias pistas seguidas |
+| BUG-16 (reintento de carga) | **verificado** (1.5): varias pistas seguidas cargan y suenan |
 | Fase 3 (EQ, filtro, reverb) | **sin verificar de oído**: los tres botones con una pista sonando |
 | Fase 4 | no existe todavía |
 
