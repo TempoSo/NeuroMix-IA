@@ -64,7 +64,10 @@ final class PcmDecoder {
 
     /** Archivo de caché estable para una URI (el mismo tema siempre el mismo). */
     static File fileFor(Context ctx, Uri uri) {
-        String name = "pcm-" + sha1(uri.toString()) + ".pcm";
+        // pcm2-: las cachés de la 1.3 y anteriores pueden estar a 48 kHz (el
+        // motor no remuestreaba) y sonarían lentas. Con el prefijo nuevo se
+        // ignoran y se vuelven a decodificar.
+        String name = "pcm2-" + sha1(uri.toString()) + ".pcm";
         return new File(dir(ctx), name);
     }
 
@@ -160,6 +163,9 @@ final class PcmDecoder {
             int encoding = 2; // AudioFormat.ENCODING_PCM_16BIT
             long frames = 0;
             int lastPercent = -1;
+            // El motor solo reproduce a 44,1 kHz: si la pista viene a otra
+            // frecuencia hay que remuestrear al vuelo (ver Resample).
+            Resample resample = null;
 
             while (!outputDone) {
                 if (cancel != null && cancel[0]) {
@@ -204,13 +210,31 @@ final class PcmDecoder {
                     if (of.containsKey(MediaFormat.KEY_PCM_ENCODING)) {
                         encoding = of.getInteger(MediaFormat.KEY_PCM_ENCODING);
                     }
+                    // Se crea con el primer bloque de salida, no aqui: si el
+                    // decodificador no anuncia el formato, el primer bloque ya
+                    // trae la frecuencia buena y no se cuela un 44,1 por defecto.
+                    resample = null;
                 } else if (outIndex >= 0) {
                     if (info.size > 0) {
                         ByteBuffer buf = codec.getOutputBuffer(outIndex);
                         if (buf != null) {
                             buf.position(info.offset);
                             buf.limit(info.offset + info.size);
-                            frames += writeStereo(buf, channels, encoding, data);
+                            if (resample == null) {
+                                resample = new Resample(rate);
+                                if (!resample.bypass()) {
+                                    Log.d(TAG, "pista a " + rate + " Hz: se remuestrea a "
+                                            + Resample.OUT_RATE + " Hz");
+                                }
+                            }
+                            if (!resample.bypass()) {
+                                short[] stereo = toStereo(buf, channels, encoding);
+                                if (stereo != null) {
+                                    frames += resample.push(stereo, stereo.length / 2, data);
+                                }
+                            } else {
+                                frames += writeStereo(buf, channels, encoding, data);
+                            }
                         }
                     }
                     codec.releaseOutputBuffer(outIndex, false);
@@ -220,6 +244,9 @@ final class PcmDecoder {
                 }
             }
 
+            if (resample != null && !resample.bypass()) {
+                frames += resample.finish(data);
+            }
             data.flush();
             data.close();
             data = null;
@@ -233,7 +260,8 @@ final class PcmDecoder {
             try {
                 raf.seek(0);
                 raf.writeInt(PcmFormat.MAGIC);
-                raf.writeInt(rate);
+                // La caché siempre queda a 44,1 kHz: es la frecuencia del motor.
+                raf.writeInt(Resample.OUT_RATE);
                 raf.writeInt(channels);
                 raf.writeLong(frames);
             } finally {
@@ -273,17 +301,37 @@ final class PcmDecoder {
     /** Escribe el búfer del decodificador como PCM estéreo intercalado (LE). */
     private static long writeStereo(ByteBuffer buf, int channels, int encoding,
                                     DataOutputStream out) throws IOException {
+        short[] stereo = toStereo(buf, channels, encoding);
+        if (stereo == null) return 0;
+        int frames = stereo.length / 2;
+        byte[] bytes = new byte[frames * 4];
+        int o = 0;
+        for (int f = 0; f < frames; f++) {
+            short l = stereo[f * 2];
+            short r = stereo[f * 2 + 1];
+            bytes[o++] = (byte) (l & 0xFF);
+            bytes[o++] = (byte) ((l >> 8) & 0xFF);
+            bytes[o++] = (byte) (r & 0xFF);
+            bytes[o++] = (byte) ((r >> 8) & 0xFF);
+        }
+        out.write(bytes);
+        return frames;
+    }
+
+    /**
+     * Pasa el búfer del decodificador a estéreo intercalado de 16 bits.
+     * Devuelve null si no hay ni una muestra.
+     */
+    private static short[] toStereo(ByteBuffer buf, int channels, int encoding) {
         final boolean isFloat = encoding == 4; // AudioFormat.ENCODING_PCM_FLOAT
         int bytesPerSample = isFloat ? 4 : 2;
         int ch = Math.max(1, channels);
         int frameBytes = bytesPerSample * ch;
         int frames = buf.remaining() / frameBytes;
-        if (frames <= 0) return 0;
+        if (frames <= 0) return null;
         buf.order(ByteOrder.nativeOrder());
 
-        // Little-endian explícito: el motor mapea el archivo en el orden nativo
-        // del dispositivo, y Android es little-endian en todas sus ABI.
-        byte[] bytes = new byte[frames * 4];
+        short[] out = new short[frames * 2];
         int o = 0;
         if (isFloat) {
             java.nio.FloatBuffer fb = buf.asFloatBuffer();
@@ -291,12 +339,8 @@ final class PcmDecoder {
                 int base = f * ch;
                 float l = fb.get(base);
                 float r = ch > 1 ? fb.get(base + 1) : l;
-                short sl = toShort(l);
-                short sr = toShort(r);
-                bytes[o++] = (byte) (sl & 0xFF);
-                bytes[o++] = (byte) ((sl >> 8) & 0xFF);
-                bytes[o++] = (byte) (sr & 0xFF);
-                bytes[o++] = (byte) ((sr >> 8) & 0xFF);
+                out[o++] = toShort(l);
+                out[o++] = toShort(r);
             }
         } else {
             ShortBuffer sb = buf.asShortBuffer();
@@ -304,14 +348,11 @@ final class PcmDecoder {
                 int base = f * ch;
                 short l = sb.get(base);
                 short r = ch > 1 ? sb.get(base + 1) : l;
-                bytes[o++] = (byte) (l & 0xFF);
-                bytes[o++] = (byte) ((l >> 8) & 0xFF);
-                bytes[o++] = (byte) (r & 0xFF);
-                bytes[o++] = (byte) ((r >> 8) & 0xFF);
+                out[o++] = l;
+                out[o++] = r;
             }
         }
-        out.write(bytes);
-        return frames;
+        return out;
     }
 
     private static short toShort(float v) {

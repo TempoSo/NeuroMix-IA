@@ -437,3 +437,36 @@ El kit de estas dos pistas esta en `build/kit2` (13,7 MB).
 - El reintento suelta solo el `MediaPlayer`; antes un `release()` completo
   borraba PCM, motor y cue, que es justo lo que no se debe perder.
 - Version 1.3 (versionCode 4). Motor intacto: misma suite en verde.
+
+### Version 1.4 - el PCM se normaliza a 44,1 kHz (BUG-17)
+
+El motor abre un unico `AudioTrack` a 44100 Hz y `PcmTrack` avanzaba un frame
+de la fuente por frame de salida. La cache, en cambio, se escribia a la
+frecuencia nativa del decodificador (48 kHz en casi todo lo que viene de
+video). Resultado: a tempo 0 la pista sonaba 8,8 % mas lenta y 1,5 semitonos
+mas grave. El BPM salia bien porque `AudioAnalyzer` decodifica por su cuenta a
+la frecuencia nativa; por eso el numero del deck cuadraba y el oido no.
+
+- `Resample`: remuestreo polifasico a 44,1 kHz, sinc con ventana de Kaiser
+  (60 dB), 2048 fases y 64/96/144 taps segun la entrada (48/96/192 kHz).
+  Ruta rapida para los taps interiores y copia literal cuando ya son 44,1.
+- `PcmDecoder` escribe siempre la cache a 44,1 kHz y lo pone en la cabecera;
+  crea el remuestreador con el primer bloque de salida, no al anunciar el
+  formato, para no caer en un 44,1 por defecto si el codec no lo anuncia.
+- Prefijo de cache `pcm2-`: las caches de la 1.3 a 48 kHz se ignoran y la
+  pista se vuelve a decodificar (una vez, con su barra de progreso).
+- `ResampleTest` en la suite: duracion, nivel, continua, canales y rechazo de
+  lo que queda por encima de la Nyquist de salida.
+
+Medido con 30 s de una pista real a 48 kHz (la de 145,6 BPM), pasada por el
+motor Java de verdad:
+
+| version | duracion de 30 s de fuente | correlacion con el original a 44,1 |
+|---|---|---|
+| 1.3 (sin remuestrear) | 32,67 s | -0,01 (esta estirada) |
+| 1.4 | 30,00 s | 0,98 (limitada por el filtro de la referencia) |
+
+Espectro de la salida contra el PCM de 48 kHz original: dentro de +-0,4 dB de
+100 Hz a 16 kHz. Un tono de 23,5 kHz en la entrada queda en -75 dBFS (antes
+se plegaba a 18 kHz con -28 dB). Version 1.4 (versionCode 5).
+

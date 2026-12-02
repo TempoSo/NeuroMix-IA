@@ -432,3 +432,34 @@ Pairs of numbers (medidos con el mismo test):
 - **Estado:** corregido en 1.3 (versionCode 4). **Sin verificar en
   dispositivo:** hace falta provocar el fallo o simplemente cargar varias
   pistas seguidas y ver que ya no se queda muda ninguna.
+
+## BUG-17 - A tempo 0 % la pista suena mas lenta y mas grave que el original
+
+- **Sintoma:** al cargar una cancion y dejarla a 0 %, el deck va por detras
+  del original. No es impresion: con pistas que vienen de video (48 kHz) la
+  diferencia es de un 8,8 %, o sea 1,5 semitonos por debajo.
+- **Causa:** el motor tiene un unico `AudioTrack` a 44100 Hz y `PcmTrack`
+  consume un frame de la fuente por frame de salida, pero `PcmDecoder` volcaba
+  el PCM del `MediaCodec` tal cual, a la frecuencia que trajera (48 kHz casi
+  siempre). Nadie hacia el remuestreo: 48000 muestras por segundo metidas en
+  una salida de 44100 suenan exactamente 48000/44100 = 1,0884 veces mas
+  lentas. El BPM del deck salia bien porque `AudioAnalyzer` decodifica aparte
+  a la frecuencia nativa, y eso hacia que el numero cuadrara y el oido no.
+- **Arreglo:**
+  - Nuevo `Resample`: remuestreo polifasico a 44,1 kHz con sinc y ventana de
+    Kaiser de 60 dB, 2048 fases y 64/96/144 taps segun la frecuencia de
+    entrada. Copia literal cuando la pista ya viene a 44,1 kHz.
+  - `PcmDecoder` normaliza la cache a 44,1 kHz y lo escribe en la cabecera;
+    el remuestreador se crea con el primer bloque de salida, no al anunciar
+    el formato, para no asumir 44,1 si el codec no lo anuncia.
+  - Las caches antiguas (`pcm-`) se ignoran: el prefijo nuevo es `pcm2-`, asi
+    que la primera carga de cada pista vuelve a decodificar una vez.
+  - `ResampleTest` en la suite: duracion, nivel, continua, canales y rechazo
+    por encima de la Nyquist de salida.
+- **Medida:** 30 s de una pista real a 48 kHz por el motor Java: la 1.3 daba
+  32,67 s (estirada), la 1.4 da 30,00 s. Espectro dentro de +-0,4 dB hasta
+  16 kHz del PCM original y un tono de 23,5 kHz rechazado a -75 dBFS.
+- **Estado:** corregido en 1.4 (versionCode 5). **Sin verificar en
+  dispositivo:** falta oir una pista de 48 kHz a 0 % y comprobar que va al
+  ritmo del original. La cache vieja se regenera sola en la primera carga.
+
