@@ -31,14 +31,23 @@ def load(path):
     return a.astype(np.float32).reshape(-1, 2) / 32768.0
 
 
-def env_ripple(x, rate, n=1024, hop=256):
-    """Cuanto sobresale la envolvente en `rate` Hz sobre su propio fondo."""
+def env_ripple(x, rate, n=512, hop=64, lo=4000, hi=12000):
+    """Cuanto sobresale la envolvente en `rate` Hz sobre su propio fondo.
+
+    Se mira solo la banda de 4 a 12 kHz: el rizado del motor se ve ahi, y en la
+    mezcla completa el fondo musical ya tiene energia en esas frecuencias, que
+    es lo que impedia distinguir una version del motor de la otra. Con hop de
+    64 muestras la envolvente llega hasta 344 Hz, suficiente para ver tambien el
+    hop de 192 frames (229,7 Hz) si algun dia se prueba.
+    """
     if len(x) < n + hop * 8:
         return 0.0
     k = 1 + (len(x) - n) // hop
     idx = np.arange(n)[None, :] + hop * np.arange(k)[:, None]
     X = np.abs(np.fft.rfft(x[idx] * np.hanning(n), axis=1))
-    env = np.sqrt((X ** 2).sum(axis=1) + 1e-20)
+    f = np.fft.rfftfreq(n, 1.0 / SR)
+    band = (f >= lo) & (f <= hi)
+    env = np.sqrt((X[:, band] ** 2).sum(axis=1) + 1e-20)
     env = env - env.mean()
     fps = SR / hop
     spec = np.abs(np.fft.rfft(env * np.hanning(len(env)), 16384))

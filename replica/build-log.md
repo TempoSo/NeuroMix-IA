@@ -263,18 +263,55 @@ cambiando de pistas: ACIDO III de 0 a 51 s, cambio de pista, y Beso Al Aire de
 - Pico -4,5 dBFS: no hay recorte. Nivel estable por tramos (de -11,4 a -17,6
   dBFS) y ni un clic dentro de la musica; los 210 y 387 clics que salen entre
   los segundos 52 y 60 son el cambio de pista y el aviso de la app, no el motor.
-- **Lo que esta grabacion no puede decir:** de que build viene. Se probo un
-  detector de la linea espectral de la envolvente en 57,34 Hz (hop del solape al
-  50 %) y en 114,84 Hz (hop del 75 %). En senales de laboratorio separa 70 dB,
-  pero en musica el fondo ya tiene energia en esas bandas: da una mediana de 6,6
-  y 7,7 dB en esta grabacion y 7,2 y 7,8 dB en la anterior, sin diferencia
-  utilizable. Y el WAV es solo el contenedor de la grabacion: si las pistas del
-  movil siguen siendo los mismos MP3 de 160 kbps, el codec sigue en la cadena.
+- **De que build viene, resuelto por la banda de 4-12 kHz.** El detector de la
+  linea de hop sobre la mezcla completa no separaba (6,6/7,7 dB aqui y 7,2/7,8 dB
+  en la grabacion anterior, sin diferencia utilizable), porque el fondo musical
+  ya tiene energia en esas frecuencias. Midiendo solo la envolvente de 4 a 12
+  kHz, que es donde vive el rizado del motor, la separacion es clara:
+
+  | senal | linea 57,34 Hz | linea 114,84 Hz |
+  |---|---:|---:|
+  | original sin estirar (1,0x) | 12,6 dB | 4,9 dB |
+  | motor viejo, +20 % | 26,6 dB | 9,9 dB |
+  | motor viejo, -20 % | 26,4 dB | 7,3 dB |
+  | motor nuevo, +20 % | 9,0 dB | 8,2 dB |
+  | motor nuevo, -20 % | 8,2 dB | 9,4 dB |
+
+  El motor viejo deja una linea de 26,6 dB en el hop; el nuevo baja a 8-9 dB, por
+  debajo de la que ya trae la propia musica sin estirar. La grabacion del usuario
+  mide **5,9 dB en 57,34 Hz y 5,5 dB en 114,84 Hz**: perfil del motor nuevo, no
+  del viejo. Coincide con lo que dijo (APK de las 09:10) y ahora esta medido, no
+  solo declarado.
+- **El WAV es solo el contenedor.** La grabacion es WAV de 96 kHz y 24 bits
+  (137,6 s, 2 canales, pico -4,5 dBFS), pero las pistas que reproduce la app
+  siguen siendo los mismos MP3 de 160 kbps: el codec sigue en la cadena igual
+  que en la grabacion anterior.
+
+### Hop de 192 frames: probado y descartado
+
+Con solape del 87,5 % (hop 192, 4,4 ms) el rizado se iria a 229,7 Hz, mas
+lejos del rango donde mas molesta. Se midio y no compensa:
+
+| motor | linea 57,3 | 114,8 | 229,7 | ataques +20 % | ataques -20 % | coste |
+|---|---:|---:|---:|---:|---:|---:|
+| viejo (hop 768) | 26,6 | 9,9 | 8,1 | - | - | 1,1 % |
+| nuevo (hop 384) | 9,0 | 8,2 | 8,0 | 1,83 | 1,91 | 1,8 % |
+| hop 192 | 8,7 | 8,8 | 9,1 | 1,89 | 1,98 | 3,7 % |
+
+Dobla el coste para 0,06 de contraste de ataques y no baja ninguna de las tres
+lineas. Se queda el solape del 75 %.
 - Para cerrarlo por oido se preparo un kit controlado (`tools/audio_scan.py`
   quedo en el repo como analizador): el mismo trozo de 20 s renderizado a 1,0x,
   +20 % y -20 % con el motor nuevo y con el viejo, todo a igual ganancia.
   Medido en ese par: el pico de rizado a +20 % baja 9,4 dB (de +1,8 a -7,6 dB),
   sin cambiar nivel, brillo ni ataques. Kit: https://gofile.io/d/BMZnz0Y1
   (HTTP 200, md5 616e3fa2...).
-- **Pendiente:** que el usuario diga si la grabacion es con el APK de las 09:10
-  (solape del 75 %) o con el anterior, y su escucha del kit.
+- **Lo que queda ya no es rizado.** Con el motor nuevo la modulacion a la
+  frecuencia de hop esta por debajo de la de la propia musica, el tono no se
+  mueve (0 cents) y no se anaden agudos. La aspereza que quede a +-20 % en
+  pistas densas es el limite del WSOLA en el dominio del tiempo (empalmes cada
+  8,7 ms y fase de cada parcial saltando en cada empalme) mas los artefactos del
+  MP3 de 160 kbps de origen. Para bajarla de ahi hace falta un vocoder de fase
+  con bloqueo de fase por pico (familia de elastique), que es fase 3 y no un
+  ajuste de constantes.
+- **Pendiente:** la escucha del kit y la decision sobre fase 3.
