@@ -329,10 +329,34 @@ Pairs of numbers (medidos con el mismo test):
   `Unable to start service com.neuromix.ai.RecService ... Media projections
   require a foreground service of type
   ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION`.
-- **Causa:** `RecService.startCapture` arranca la captura de pantalla sin
-  declarar el tipo de servicio en primer plano que exige Android 14.
-- **Estado:** **pendiente.** Afecta solo a la grabacion interna; no toca al
-  motor de audio.
+- **Causa:** `RecService.startCapture` pedia el proyector antes de poner el
+  servicio en primer plano con el tipo `mediaProjection`, y ademas no
+  registraba ningun `MediaProjection.Callback`. Android 14 exige las dos cosas:
+  primero el foreground service del tipo correcto y despues el proyector, con
+  callback registrado antes de usarlo. Si no, el sistema no arranca el servicio
+  (`Unable to start service ... Media projections require a foreground service
+  of type ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION`) y la app se
+  cierra al pulsar grabar.
+- **Arreglo:**
+  - `startCapture` muestra la notificacion y llama a `startForeground` con el
+    tipo `FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION` **antes** de
+    `getMediaProjection`.
+  - Se registra un `MediaProjection.Callback` antes de construir el
+    `AudioPlaybackCaptureConfiguration`; su `onStop` cierra el WAV y suelta los
+    recursos si el usuario o el sistema retiran el permiso.
+  - `getMediaProjection` va en try/catch: si falla, se anota el motivo en
+    `outputPath` en vez de tumbar el proceso.
+  - `stopCapture` es idempotente (`released`), porque ahora puede llegar desde
+    el boton, desde `onDestroy` y desde el callback.
+  - El WAV se llama `neuromix-v<version>-<fecha>.wav`: dos APK distintos
+    llamados igual fue justo lo que impidio saber si una grabacion traia el
+    motor nuevo o el viejo.
+- **Estado:** **corregido en 1.2**, pendiente de probar en dispositivo real (sin
+  ADB no se puede instalar ni mirar el logcat). Afecta solo a la grabacion
+  interna; no toca al motor de audio.
+- **Por que importa para el motor:** con esto la app graba su propia salida en
+  WAV a 44,1 kHz directamente, sin pasar por grabar pantalla ni reconvertir un
+  video. La cadena de medida deja de tener un codec de video en medio.
 
 ---
 

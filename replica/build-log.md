@@ -315,3 +315,20 @@ lineas. Se queda el solape del 75 %.
   con bloqueo de fase por pico (familia de elastique), que es fase 3 y no un
   ajuste de constantes.
 - **Pendiente:** la escucha del kit y la decision sobre fase 3.
+
+### Version 1.2 - grabacion interna arreglada (BUG-14)
+
+La segunda opinion sobre el motor fue prudente y coincidio en lo medido, pero
+puso el dedo en la llaga de otra cosa: para escuchar y comparar hay que grabar,
+y grabar era justo lo que fallaba. Se arreglo primero.
+
+- `RecService` ponia el servicio en primer plano **despues** de pedir el
+  proyector y sin tipo `mediaProjection`; en Android 14 eso no arranca el
+  servicio y la app se cierra. Ahora va al reves, con el tipo declarado, y con
+  un `MediaProjection.Callback` registrado antes de usarlo (Android 14 tambien
+  lo exige).
+- `stopCapture` es idempotente: puede llegar del boton, de `onDestroy` o del
+  callback del sistema sin cerrar el WAV dos veces.
+- El archivo se llama `neuromix-v<version>-<fecha>.wav`. Dos builds llamados
+  1.1 fue exactamente lo que impidio saber que motor habia en una grabacion.
+- Version subida a 1.2 (versionCode 3). Suite en verde, sin cambios en el motor.

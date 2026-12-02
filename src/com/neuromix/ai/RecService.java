@@ -8,6 +8,7 @@ import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.ServiceInfo;
 import android.media.AudioAttributes;
 import android.media.AudioFormat;
 import android.media.AudioPlaybackCaptureConfiguration;
@@ -16,7 +17,9 @@ import android.media.projection.MediaProjection;
 import android.media.projection.MediaProjectionManager;
 import android.os.Build;
 import android.os.Environment;
+import android.os.Handler;
 import android.os.IBinder;
+import android.os.Looper;
 
 import java.io.File;
 import java.io.IOException;
@@ -53,6 +56,8 @@ public final class RecService extends Service {
     private RandomAccessFile file;
     private volatile boolean capturing;
     private volatile long totalBytes;
+    /** Ya se cerro el WAV y se soltaron los recursos (evita doble cierre). */
+    private volatile boolean released;
     private boolean headerPatched;
 
     @Override
@@ -72,6 +77,9 @@ public final class RecService extends Service {
             return START_NOT_STICKY;
         }
         if (ACTION_START.equals(intent.getAction()) && !running) {
+            // Si el servicio se arranco con startForegroundService y se sale sin
+            // llamar a startForeground, el sistema cierra la app a los 5 s.
+            showNotification("Preparando la captura…");
             int resultCode = intent.getIntExtra("resultCode", Activity.RESULT_CANCELED);
             Intent data = intent.getParcelableExtra("data");
             if (resultCode == Activity.RESULT_OK && data != null) {
@@ -84,14 +92,44 @@ public final class RecService extends Service {
     }
 
     private void startCapture(int resultCode, Intent data) {
+        // Android 14 (API 34) exige dos cosas antes de tocar el proyector:
+        //  1. el servicio ya tiene que estar en primer plano con el tipo
+        //     mediaProjection (si no, el sistema ni lo arranca: "Media
+        //     projections require a foreground service of type ..."), y
+        //  2. hay que registrar un MediaProjection.Callback antes de usarlo
+        //     (si no, getMediaProjection/createVirtualDisplay lanzan
+        //     IllegalStateException).
+        // El orden importa: primero el foreground, despues el proyector.
+        showNotification("Capturando la mezcla…");
+
         MediaProjectionManager manager =
                 (MediaProjectionManager) getSystemService(MEDIA_PROJECTION_SERVICE);
         if (manager == null) {
             stopSelf();
             return;
         }
-        projection = manager.getMediaProjection(resultCode, data);
-        showNotification("Capturando la mezcla…");
+        try {
+            projection = manager.getMediaProjection(resultCode, data);
+        } catch (Exception e) {
+            outputPath = "error: " + e.getMessage();
+            stopSelf();
+            return;
+        }
+        if (projection == null) {
+            outputPath = "error: el sistema no concedio la captura";
+            stopSelf();
+            return;
+        }
+        projection.registerCallback(new MediaProjection.Callback() {
+            @Override
+            public void onStop() {
+                // El usuario o el sistema retiraron el permiso: se cierra el
+                // WAV como si se hubiera pulsado DETENER, sin dejar el hilo
+                // escribiendo sobre un AudioRecord muerto.
+                stopCapture();
+                stopSelf();
+            }
+        }, new Handler(Looper.getMainLooper()));
 
         if (Build.VERSION.SDK_INT < 29 || !openRecorder()) {
             releaseAll();
@@ -102,6 +140,7 @@ public final class RecService extends Service {
         startedAt = System.currentTimeMillis();
         running = true;
         capturing = true;
+        released = false;
         writer = new Thread(new Runnable() {
             public void run() { writeLoop(); }
         }, "neuromix-rec");
@@ -137,7 +176,8 @@ public final class RecService extends Service {
             if (dir != null && !dir.exists()) dir.mkdirs();
             String stamp = new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US)
                     .format(System.currentTimeMillis());
-            File out = new File(dir == null ? getFilesDir() : dir, "neuromix-" + stamp + ".wav");
+            File out = new File(dir == null ? getFilesDir() : dir,
+                    "neuromix-v" + appVersion() + "-" + stamp + ".wav");
             file = new RandomAccessFile(out, "rw");
             file.setLength(44);
             writeHeader(0);
@@ -147,6 +187,19 @@ public final class RecService extends Service {
         } catch (Exception e) {
             outputPath = "error: " + e.getMessage();
             return false;
+        }
+    }
+
+    /**
+     * Version de la app, para que el WAV diga con que build se grabo. Dos APK
+     * distintos llamados igual fue justo lo que impidio saber si una grabacion
+     * traia el motor nuevo o el viejo.
+     */
+    private String appVersion() {
+        try {
+            return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Exception e) {
+            return "?";
         }
     }
 
@@ -215,6 +268,7 @@ public final class RecService extends Service {
     }
 
     private void stopCapture() {
+        if (released) return;
         capturing = false;
         running = false;
         if (writer != null) {
@@ -223,6 +277,7 @@ public final class RecService extends Service {
         }
         patchHeader();
         releaseAll();
+        released = true;
     }
 
     private void releaseAll() {
@@ -242,7 +297,11 @@ public final class RecService extends Service {
             try { projection.stop(); } catch (Exception ignored) { }
             projection = null;
         }
-        if (Build.VERSION.SDK_INT >= 26) stopForeground(true);
+        if (Build.VERSION.SDK_INT >= 24) {
+            stopForeground(STOP_FOREGROUND_REMOVE);
+        } else {
+            stopForeground(true);
+        }
     }
 
     private void showNotification(String message) {
@@ -271,8 +330,14 @@ public final class RecService extends Service {
                 .setContentIntent(pi)
                 .setOngoing(true)
                 .build();
-        if (Build.VERSION.SDK_INT >= 26) startForeground(NOTIF_ID, notification);
-        else manager.notify(NOTIF_ID, notification);
+        if (Build.VERSION.SDK_INT >= 29) {
+            startForeground(NOTIF_ID, notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
+        } else if (Build.VERSION.SDK_INT >= 26) {
+            startForeground(NOTIF_ID, notification);
+        } else {
+            manager.notify(NOTIF_ID, notification);
+        }
     }
 
     @Override
