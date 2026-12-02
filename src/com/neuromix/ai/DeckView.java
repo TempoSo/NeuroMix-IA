@@ -373,6 +373,8 @@ final class DeckView extends LinearLayout {
                         pcm = decoded;
                         engineSynced = false;
                         if (engine != null) engine.setPcm(engineSlot(), decoded);
+                        Log.d("NeuroMix", "decode " + id + " ok=" + (decoded != null)
+                                + (decoded == null ? "" : " sec=" + (int) decoded.durationSec()));
                         if (decoded == null) {
                             host.status(name + ": motor propio no disponible, suena con Android.");
                         } else {
@@ -448,6 +450,13 @@ final class DeckView extends LinearLayout {
                     showPlaying(false);
                     wave.setProgress(0f);
                     host.onTrackEnded(DeckView.this);
+                }
+            });
+            player.setOnErrorListener(new MediaPlayer.OnErrorListener() {
+                public boolean onError(MediaPlayer mp, int what, int extra) {
+                    Log.d("NeuroMix", "deck.error id=" + id + " what=" + what + " extra=" + extra);
+                    host.toast("No se pudo reproducir " + name + " (" + what + "/" + extra + ")");
+                    return true; // evita que llegue un onCompletion falso
                 }
             });
             player.prepareAsync();
@@ -535,6 +544,9 @@ final class DeckView extends LinearLayout {
         if (engine != null) engine.setStep(engineSlot(), tempoMul);
         if (player == null) return;
         try {
+            // Ojo: setPlaybackParams sobre un MediaPlayer preparado lo ARRANCA.
+            // Solo se aplica si ya está sonando; si no, se hace en play().
+            if (!player.isPlaying()) return;
             PlaybackParams pp = player.getPlaybackParams();
             pp.setSpeed((float) tempoMul);
             // Key lock: el tempo cambia, el tono no.
@@ -650,7 +662,8 @@ final class DeckView extends LinearLayout {
     }
 
     void play() {
-        Log.d("NeuroMix", "deck.play id=" + id + " prepared=" + prepared);
+        Log.d("NeuroMix", "deck.play id=" + id + " prepared=" + prepared
+                + " src=" + (canUseEngine() ? "engine" : "player"));
         if (canUseEngine()) {
             int slot = engineSlot();
             if (!engineSynced) {
@@ -686,6 +699,14 @@ final class DeckView extends LinearLayout {
         }
         try {
             if (!player.isPlaying()) {
+                // El tempo se aplica aquí: en reposo, setPlaybackParams arrancaría solo.
+                try {
+                    PlaybackParams pp = player.getPlaybackParams();
+                    pp.setSpeed((float) tempoMul);
+                    pp.setPitch(keyLock ? 1.0f : (float) tempoMul);
+                    player.setPlaybackParams(pp);
+                } catch (Exception ignored) {
+                }
                 player.start();
                 showPlaying(true);
             }

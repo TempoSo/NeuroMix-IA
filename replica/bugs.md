@@ -216,3 +216,28 @@ final, en âA comprobarâ.
   un solo sitio y con un test que lo lea de vuelta. Si no, el primer día que se
   cambie un lado, el otro sigue compilando.
 - **Estado:** corregido, `PcmTrackTest` 45/45 en verde.
+
+---
+
+## BUG-11 - La pista arrancaba sola al cargarla (y se "terminaba" en cadena)
+
+- **Severidad:** S1 (audio sin pedirlo y decks que se vaciaban solos).
+- **Cómo se vio:** con el móvil conectado por ADB. El log mostraba, tras cada
+  `deck.load`, una ráfaga de `deck.onCompletion` / `onTrackEnded` cada ~200 ms
+  sin que nadie pulsara play.
+- **Causa:** `applyTempo()` llamaba a `player.setPlaybackParams()` en
+  `onPrepared`. En Android, aplicar `PlaybackParams` con velocidad distinta de 0
+  a un `MediaPlayer` **preparado** lo pone a reproducir. Como además se llamaba
+  desde `onDeckChanged` (dos veces por carga) y desde el cambio de tempo, la
+  pista se arrancaba sola y, si el archivo no le gustaba al reproductor, se
+  sucedían los finales falsos.
+- **Fix:** `applyTempo` solo aplica los parámetros si `player.isPlaying()`. Al
+  pulsar play se aplican justo antes de `start()`, que es donde sí toca.
+- **Extra:** se añadió `setOnErrorListener` para registrar `what/extra` y evitar
+  el `onCompletion` falso que Android dispara después de un error.
+- **Dato del dispositivo:** los dos archivos de prueba daban
+  `MEDIA_ERROR_UNSUPPORTED (-38)` en el `MediaPlayer`, pero `PcmDecoder` los
+  decodificó enteros (83 s y 207 s). El motor propio cubre casos que el
+  reproductor del sistema rechaza.
+- **Estado:** corregido, probado en el móvil (dos decks, `src=engine`, fin de
+  pista correcto).

@@ -114,6 +114,8 @@ final class MixEngine {
         Slot s = slot(slot);
         if (s == null || s.pcm == null) return;
         if (s.pcm.atEnd()) s.seekFrame = 0;
+        // Arranque desde cero con rampa: sin chasquido al pulsar play.
+        s.pcm.setGainImmediate(0f);
         s.playing = true;
     }
 
@@ -198,6 +200,7 @@ final class MixEngine {
         AudioTrack t = track;
         while (running) {
             Arrays.fill(mix, 0f);
+            boolean audible = false;
             for (int i = 0; i < SLOTS; i++) {
                 Slot s = slots[i];
                 PcmTrack p = s.pcm;
@@ -210,6 +213,7 @@ final class MixEngine {
                     p.setGainImmediate(0f);
                 }
                 if (!s.playing) continue;
+                audible = true;
                 if (!p.render(mix, BLOCK, s.step, s.gain)) {
                     s.playing = false;
                     final int done = i;
@@ -219,6 +223,15 @@ final class MixEngine {
                         }
                     });
                 }
+            }
+            if (!audible) {
+                // Nada suena: no gastamos audio ni llenamos el log. El
+                // AudioTrack queda en silencio por sí solo hasta el próximo play.
+                try {
+                    Thread.sleep(8);
+                } catch (InterruptedException ignored) {
+                }
+                continue;
             }
             for (int i = 0; i < out.length; i++) out[i] = MixMath.toPcm(mix[i]);
             try {

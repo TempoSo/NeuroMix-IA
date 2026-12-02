@@ -110,3 +110,31 @@
 - Ambos APK recompilados (0,22 MB, sin `.so`).
 - Sin verificar en dispositivo: el motor no se ha escuchado. Compila, la
   matemática está probada y tiene respaldo automático al `MediaPlayer`.
+
+---
+
+## Primera prueba en el móvil (ADB inalámbrico)
+
+- Conexión: `adb pair` con código de 6 dígitos y `adb connect` a la IP real que
+  anuncia mDNS (`192.168.100.30`), no la que mostraba la pantalla.
+- La app arrancó sin crash y el motor inicializó a la primera.
+- Ruido detectado y quitado: el hilo de audio escribía silencio en bucle y
+  llenaba el log (`AudioTrackShared ... WOULD_BLOCK`). Ahora, si ningún deck
+  suena, duerme 8 ms en vez de escribir.
+- **BUG-11**: `setPlaybackParams` arrancaba el `MediaPlayer` al prepararlo, así
+  que las pistas sonaban solas y encadenaban finales falsos. Corregido.
+- Prueba real: dos pistas cargadas, las dos por `src=engine` (83 s y 207 s), fin
+  de pista del deck A correcto con el deck B sonando.
+- Hallazgo: el `MediaPlayer` del móvil devolvía `MEDIA_ERROR_UNSUPPORTED (-38)`
+  con esos dos archivos; el decodificador propio los abrió sin problema.
+- Pendiente de oído: calidad, chasquidos, latencia del crossfader y consumo.
+
+### Resultado en el móvil (dicho por el usuario)
+
+- "Suena limpio y todo": sin crujidos en el arranque ni al mover el crossfader.
+- El crossfader **corta de verdad** (curva por muestra, no dos volúmenes de Android).
+- **Sin latencia** al pulsar play con la pista ya decodificada.
+- Archivos de prueba: MP3 descargados de SnapTube. El `MediaPlayer` del móvil los
+  rechazaba con `-38`; el decodificador propio los abre y los mezcla.
+- Fase 1 cerrada. Siguiente: fase 2 (time-stretch propio para que el tempo no
+  cambie el tono, sin élastique).
