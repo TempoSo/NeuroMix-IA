@@ -1,0 +1,80 @@
+package com.neuromix.dj;
+
+import java.util.Locale;
+
+/**
+ * Convierte la tonalidad que detecta AudioAnalyzer ("C maj", "A min") al
+ * sistema Camelot que usan los planes ("8B", "8A").
+ *
+ * Es una tabla cerrada: si la tonalidad no se reconoce se devuelve una cadena
+ * vacia para que el validador solo emita un aviso, nunca un error.
+ */
+public final class Camelot {
+
+    private static final String[] MAJOR = {
+            "8B", "3B", "10B", "5B", "12B", "7B", "2B", "9B", "4B", "11B", "6B", "1B"
+    };
+    // C, Db, D, Eb, E, F, F#, G, Ab, A, Bb, B
+
+    private static final String[] MINOR = {
+            "5A", "12A", "7A", "2A", "9A", "4A", "11A", "6A", "1A", "8A", "3A", "10A"
+    };
+    // C, C#, D, Eb, E, F, F#, G, G#, A, Bb, B
+
+    private Camelot() {
+    }
+
+    /** "C maj" -> "8B"; "A min" -> "8A"; desconocido -> "". */
+    public static String fromKey(String key) {
+        if (key == null) return "";
+        String value = key.trim();
+        if (value.isEmpty() || value.equals("—") || value.equals("-")) return "";
+
+        boolean minor = value.toLowerCase(Locale.ROOT).contains("min");
+        String root = value.split("\\s+")[0];
+        int pc = pitchClass(root);
+        if (pc < 0) return "";
+        return minor ? MINOR[pc] : MAJOR[pc];
+    }
+
+    /** Devuelve 0..11 para C..B, o -1 si no se reconoce. */
+    public static int pitchClass(String root) {
+        if (root == null) return -1;
+        String r = root.trim().toUpperCase(Locale.ROOT);
+        if (r.isEmpty()) return -1;
+
+        char letter = r.charAt(0);
+        int base;
+        switch (letter) {
+            case 'C': base = 0; break;
+            case 'D': base = 2; break;
+            case 'E': base = 4; break;
+            case 'F': base = 5; break;
+            case 'G': base = 7; break;
+            case 'A': base = 9; break;
+            case 'B': base = 11; break;
+            default: return -1;
+        }
+        for (int i = 1; i < r.length(); i++) {
+            char c = r.charAt(i);
+            if (c == '#') base++;
+            else if (c == 'B' || c == '♭') base--;
+        }
+        base %= 12;
+        if (base < 0) base += 12;
+        return base;
+    }
+
+    /** Para tests y para el estado: "8A" -> true. */
+    public static boolean isCamelot(String value) {
+        if (value == null || value.length() < 2) return false;
+        char last = value.charAt(value.length() - 1);
+        if (last != 'A' && last != 'B') return false;
+        try {
+            int n = Integer.parseInt(value.substring(0, value.length() - 1));
+            return n >= 1 && n <= 12;
+        } catch (NumberFormatException e) {
+            return false;
+        }
+    }
+}

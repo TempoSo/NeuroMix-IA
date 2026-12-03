@@ -44,6 +44,7 @@ después, en la 1.5. Ya está corregido en `build-log.md`.
 | **2.3** | Vocoder de fase como sustituto del WSOLA | **cerrado, no se porta** | kit 01–05 + 1–1,6 dB peor de media |
 | **3** | **Biquads propios: EQ de 3 bandas, filtro y reverb** | **hecho** (1.5, verificado de oído en la 1.6) | `FxChainTest` 30 casos |
 | **4** | **Reloj de beats único: loops y cues por muestra** | **PENDIENTE** | — |
+| **4.1** | **Núcleo DJ de planes en JSON** (`com.neuromix.dj`): fachada, validador, ejecutor por compás | **incluido en 1.7, inerte por defecto** | compila y arranca; sin suite propia todavía |
 
 Fase 2.3 cerrada con la escucha del usuario delante: a 0,8× WSOLA y vocoder casi
 iguales, a 1,2× el WSOLA suena mejor, y la medida ya decía que el vocoder pierde
@@ -133,7 +134,8 @@ hot cues múltiples (4–8 por deck), beat jump y quantize.
 | BUG-17 (48 kHz a 44,1 kHz) | **verificado**: velocidad 1,00000, correlación 0,995–0,997 |
 | BUG-16 (reintento de carga) | **verificado** (1.5): varias pistas seguidas cargan y suenan |
 | Fase 3 (EQ, filtro, reverb) | **verificado de oído** (1.6): BASS con cuerpo, EQ y cola de reverb; los tres juntos limpios |
-| BUG-23 (corte al relevar MediaPlayer → motor) | **pendiente de oído**: cruce de ganancias con las dos latencias medidas, en el APK de la 1.6 |
+| BUG-23 (corte al relevar MediaPlayer → motor) | **verificado de oído y por logcat** (1.7): relevo corto de ~12 ms alineado al beat + caché del tema siguiente calentada 60 s antes, así que la transición va motor→motor sin relevo (`deck.play … src=engine`, sin `migrado a motor`) |
+| Núcleo DJ opcional (`com.neuromix.dj`) | **compila; sin verificar en dispositivo**: inerte sin `files/dj/plan.json`, no toca el automix. Falta instalarlo y arrancarlo |
 | Fase 4 | no existe todavía |
 
 Sin ADB, todo lo que no sea medible por archivo (crujidos, latencia, respuesta

@@ -314,6 +314,22 @@ final class Library {
         return t;
     }
 
+    /**
+     * La pista que devolvería {@link #next(Track, Track)} pero sin sacarla de la
+     * cola. Sirve para dejar decodificada la que va a sonar después sin tocar
+     * los decks: cuando llega el turno, el motor arranca al instante.
+     */
+    Track peek(Track excludeA, Track excludeB) {
+        refill();
+        for (int i = 0; i < queue.size(); i++) {
+            Track t = queue.get(i);
+            if (excludeA != null && t.equals(excludeA)) continue;
+            if (excludeB != null && t.equals(excludeB)) continue;
+            return t;
+        }
+        return queue.isEmpty() ? null : queue.get(0);
+    }
+
     private void refill() {
         if (!queue.isEmpty()) return;
         if (repeat && !history.isEmpty()) {

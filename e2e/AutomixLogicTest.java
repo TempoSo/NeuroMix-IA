@@ -37,6 +37,9 @@ public final class AutomixLogicTest {
         boolean decksReady = true;
         boolean ensureDecks = true;
         boolean prepareIncoming = true;
+        /** true simula que el otro deck ya tiene una pista lista. */
+        boolean incomingReady;
+        String warmed;
         String markPlayed;
         String lastLoaded;
         double lastSeek = -1;
@@ -70,6 +73,8 @@ public final class AutomixLogicTest {
         public void action(String message) { actions.add(message); }
         public boolean ensureDecks() { return ensureDecks; }
         public boolean prepareIncoming(String id) { lastLoaded = id; return prepareIncoming; }
+        public boolean incomingReady(String id) { return incomingReady; }
+        public void warmNext(String id) { warmed = id; }
         public void markPlayed(String id) { markPlayed = id; }
         public String trackLabel(String id) { return "pista-" + id; }
 
@@ -134,6 +139,8 @@ public final class AutomixLogicTest {
         randomStylePicksRealStyle();
         backspinTempoRecovers();
         maxSongTriggersEarly();
+        incomingReadyKeepsLoadedTrack();
+        warmsNextBeforeTransition();
 
         System.out.println("\n" + passed + " passed, " + failures.size() + " failed");
         if (!failures.isEmpty()) {
@@ -296,8 +303,45 @@ public final class AutomixLogicTest {
                 h4.allActions());
     }
 
-    private static void setField(Object target, String name, Object value) {
-        try {
+    /**
+     * Si el otro deck ya tiene una pista decodificada, la transición va a esa y
+     * no se carga otra a última hora: así no hay que relevar del reproductor
+     * con el mix ya empezado (ese relevo es el corte de BUG-23).
+     */
+    private static void incomingReadyKeepsLoadedTrack() {
+        FakeHost h = host();
+        h.position.put("A", 95.0);
+        h.incomingReady = true;
+        AutomixController c = new AutomixController(h, new Handler());
+
+        c.performOnce();
+
+        check("F02 entrante listo no se recarga", h.lastLoaded == null,
+                "lastLoaded=" + h.lastLoaded);
+        check("F02 entrante listo suena", h.playing.contains("B"), h.playing.toString());
+    }
+
+    /** La siguiente pista se deja decodificada bastante antes del final. */
+    private static void warmsNextBeforeTransition() {
+        FakeHost h = host();
+        h.position.put("A", 20.0);
+        AutomixController c = new AutomixController(h, new Handler());
+        c.start();
+        c.tick();
+        check("F01 no calienta la siguiente demasiado pronto", h.warmed == null,
+                "warmed=" + h.warmed);
+
+        h.position.put("A", 80.0);
+        c.tick();
+        check("F01 calienta la siguiente antes de la transición", "A".equals(h.warmed),
+                "warmed=" + h.warmed);
+
+        h.warmed = null;
+        c.tick();
+        check("F01 no repite el calentado", h.warmed == null, "warmed=" + h.warmed);
+    }
+
+    private static void setField(Object target, String name, Object value) {        try {
             Field f = target.getClass().getDeclaredField(name);
             f.setAccessible(true);
             f.set(target, value);

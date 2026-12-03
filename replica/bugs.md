@@ -579,16 +579,31 @@ Pairs of numbers (medidos con el mismo test):
   a los ~6 s porque es cuando acaba de decodificar la pista entrante que se
   había empezado a cargar al arrancar la transición; iba sonando por el
   `MediaPlayer` y ahí migraba.
-- **Arreglo:** el relevo ahora es un cruce de ganancias, no un corte:
-  `handoverPlayerToEngine()` baja el `MediaPlayer` y sube el motor con curvas
-  seno/coseno en el mismo instante, y la posición de arranque del motor se
-  corrige con las dos latencias (la del motor, medida con
-  `AudioTrack.getTimestamp`, y la del `MediaPlayer`, estimada con
-  `MediaPlayer.getTimestamp` y 80 ms por defecto si el equipo no la da), así
-  que arranca donde se está oyendo, ni un pelo antes ni un pelo después. El
-  fundido del reproductor se retrasa lo que su propia latencia para que los dos
-  fundidos coincidan. La migración se anuncia en el registro con las dos
-  latencias: `deck A migrado a motor en 4.819 s (motor 58 ms, player 132 ms)`.
-- **Estado:** implementado; **pendiente de verificar de oído** en el móvil.
+- **Arreglo (dos capas):**
+  1. **Relevo corto y medido** (cuando el motor ya suena): el deck arranca el
+     motor con la ganancia a cero y espera a que el primer sample sea audible de
+     verdad, medido con `AudioTrack.getTimestamp()` (no la cabeza de
+     reproducción, que va por delante del altavoz). Si hay rejilla, se alinea al
+     siguiente beat. Solo entonces se cruza en ~12 ms (3 pasos de 4 ms,
+     seno/coseno), en vez del fundido largo anterior que solapaba dos copias del
+     mismo tema con desfase (eso era el "cambio de sala"). La posición de
+     arranque del motor se corrige con las dos latencias: la del motor
+     (`AudioTrack.getTimestamp`) y la del `MediaPlayer` (`getTimestamp`, con 80
+     ms de reserva si el equipo no la da). La migración se anuncia con
+     `deck A migrado a motor en … (motor X ms, player Y ms)` y
+     `relevo: player … / motor … (desfase Z ms)`.
+  2. **Sin relevo en las transiciones** (arreglo estructural): el Automix deja
+     decodificada la pista siguiente 60 s antes del final (`Library.peek()` +
+     `PcmDecoder.warm()`), y como `PcmDecoder.readMeta()` detecta la caché ya
+     completa, `startDecode()` la abre de forma síncrona (`mmap`) y el deck
+     entrante arranca directamente en el motor. En el `tick()` la transición usa
+     el deck que ya tiene PCM (`incomingReady`) antes de cargar otro. Resultado
+     en el registro: `automix.beginTransition` → `deck.play id=B
+     prepared=true src=engine`, **sin** `relevo` ni `migrado a motor`.
+     Dos decodes del mismo fichero no se pisan (guarda `BUSY` por ruta).
+- **Estado:** **verificado de oído y por logcat** en el móvil (POCO X6 Pro 5G,
+  APK de la 1.6 revisado): el usuario confirma que **ya no oye el corte** ni al
+  cargar una pista nueva desde CLASSIC ni en la transición del Automix; los
+  logs muestran la transición motor→motor sin relevo.
 
 

@@ -43,6 +43,8 @@ final class MixEngine {
         volatile double step = 1.0;
         /** Petición de salto en frames de la fuente; -1 = ninguna. */
         volatile long seekFrame = -1;
+        /** Frame absoluto del AudioTrack en el que entra el primer sample del slot. */
+        volatile long startFrame = -1;
     }
 
     private final Slot[] slots = new Slot[SLOTS];
@@ -61,6 +63,8 @@ final class MixEngine {
     private volatile double latencySec = 0.06;
     /** Hasta cuándo se mantiene el AudioTrack lleno de silencio (ms). */
     private volatile long warmUntil;
+    /** Frames escritos desde que se creó el AudioTrack (incluye el silencio). */
+    private volatile long framesWritten;
 
     MixEngine(Listener listener) {
         this.listener = listener;
@@ -166,12 +170,60 @@ final class MixEngine {
         if (s.pcm.atEnd()) s.seekFrame = 0;
         // Arranque desde cero con rampa: sin chasquido al pulsar play.
         s.pcm.setGainImmediate(0f);
+        s.startFrame = framesWritten;
         s.playing = true;
     }
 
     void pause(int slot) {
         Slot s = slot(slot);
         if (s != null) s.playing = false;
+    }
+
+    /**
+     * Frame del AudioTrack que se está oyendo ahora mismo. La marca de
+     * presentación dice qué frame salió por el altavoz y cuándo, así que
+     * incluye el búfer y lo que tarde el equipo; la cabeza de reproducción se
+     * queda corta (dice lo que ya consumió el mezclador, no lo que se oye).
+     */
+    private long audibleFrame() {
+        try {
+            AudioTimestamp ts = new AudioTimestamp();
+            if (track != null && track.getTimestamp(ts) && ts.nanoTime > 0) {
+                long elapsed = System.nanoTime() - ts.nanoTime;
+                // Una marca vieja (o del futuro) no sirve: mejor la cabeza.
+                if (elapsed >= 0 && elapsed < 500000000L) {
+                    long frame = ts.framePosition + (long) (elapsed * (double) RATE / 1e9);
+                    return frame < 0 ? 0 : frame;
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        try {
+            if (track != null) return track.getPlaybackHeadPosition() & 0xFFFFFFFFL;
+        } catch (Exception ignored) {
+        }
+        return 0;
+    }
+
+    /**
+     * Milisegundos que faltan para que se oiga el primer sample de ese slot.
+     * Se mide por la marca de presentación del AudioTrack: cuando llega a cero,
+     * el sonido del motor está saliendo de verdad por el altavoz.
+     */
+    double msUntilAudible(int slot) {
+        Slot s = slot(slot);
+        if (s == null || s.startFrame < 0) return latencySec * 1000.0;
+        long pending = s.startFrame - audibleFrame();
+        if (pending <= 0) return 0;
+        return pending * 1000.0 / RATE;
+    }
+
+    /** Segundos de pista que se están oyendo ahora mismo en ese slot. */
+    double audibleSec(int slot) {
+        Slot s = slot(slot);
+        if (s == null || s.pcm == null) return 0;
+        double sec = s.pcm.positionMs() / 1000.0 - latencySec;
+        return sec < 0 ? 0 : sec;
     }
 
     boolean isPlaying(int slot) {
@@ -287,6 +339,7 @@ final class MixEngine {
             for (int i = 0; i < out.length; i++) out[i] = MixMath.toPcm(mix[i]);
             try {
                 t.write(out, 0, out.length);
+                framesWritten += BLOCK;
             } catch (Exception e) {
                 Log.w(TAG, "fallo escribiendo audio: " + e);
                 break;

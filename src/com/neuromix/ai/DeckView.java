@@ -82,6 +82,8 @@ final class DeckView extends LinearLayout {
     private boolean engineSynced;
     /** Cruce de ganancias en marcha entre el MediaPlayer y el motor. */
     private volatile boolean handoverActive;
+    /** Latencia del reproductor medida al empezar el relevo (s). */
+    private double handoverPlayerLat = PLAYER_LAT_FALLBACK;
     Uri uri;
     Track track;
     String name = "sin pista";
@@ -369,82 +371,96 @@ final class DeckView extends LinearLayout {
      */
     private void startDecode(final Uri u) {
         final Context ctx = getContext();
+        final File file = PcmDecoder.fileFor(ctx, u);
+        // Si la pista ya está en la caché (el Automix deja decodificada la
+        // siguiente), no hace falta hilo: el motor queda listo antes de que
+        // llegue el play y no hay que relevar nada del reproductor.
+        if (PcmDecoder.readMeta(file) != null) {
+            PcmTrack ready = PcmTrack.open(file);
+            if (ready != null) {
+                Log.d("NeuroMix", "decode " + id + " ok=true cache sec="
+                        + (int) ready.durationSec());
+                onDecoded(u, ready);
+                return;
+            }
+        }
         Thread t = new Thread(new Runnable() {
             public void run() {
-                final File file = PcmDecoder.fileFor(ctx, u);
                 boolean ok = PcmDecoder.decode(ctx, u, file, null, null);
                 final PcmTrack decoded = ok ? PcmTrack.open(file) : null;
                 host.handler().post(new Runnable() {
                     public void run() {
-                        if (uri != u) return; // se cargó otra pista mientras decodificaba
-                        pcm = decoded;
-                        engineSynced = false;
-                        if (decoded != null) {
-                            decoded.setKeyLock(keyLock);
-                            pushFx(decoded);
-                        }
-                        if (engine != null) engine.setPcm(engineSlot(), decoded);
-                        Log.d("NeuroMix", "decode " + id + " ok=" + (decoded != null)
-                                + (decoded == null ? "" : " sec=" + (int) decoded.durationSec()));
-                        // Si se le dio play antes de terminar de decodificar, el
-                        // audio salio por el MediaPlayer y ahi el FX va por los
-                        // AudioEffect del sistema. Al quedar listo el motor se
-                        // pasa la posicion y se sigue por el, para que el FX
-                        // sea el mismo que el de la cadena propia.
-                        if (decoded != null && ownEngine && engine.available()
-                                && !usingEngine && player != null && prepared) {
-                            boolean playing;
-                            int pos;
-                            try {
-                                playing = player.isPlaying();
-                                pos = player.getCurrentPosition();
-                            } catch (Exception e) {
-                                playing = false;
-                                pos = 0;
-                            }
-                            if (playing) {
-                                int slot = engineSlot();
-                                decoded.setKeyLock(keyLock);
-                                pushFx(decoded);
-                                // El motor tarda un poco en sonar (el búfer de
-                                // salida) y el MediaPlayer va retrasado respecto
-                                // a la posición que declara. Se arranca el motor
-                                // justo donde se está oyendo el reproductor y las
-                                // dos señales se cruzan, así el relevo no deja
-                                // ni un hueco ni un salto.
-                                double lat = engine.latencySec();
-                                double latMp = playerLatencySec();
-                                if (latMp < 0) latMp = PLAYER_LAT_FALLBACK;
-                                double start = Math.max(0, pos / 1000.0 - latMp + lat);
-                                engine.seekSec(slot, start);
-                                engineSynced = true;
-                                engine.setStep(slot, tempoMul);
-                                engine.setGain(slot, 0f);
-                                engine.prime();
-                                engine.play(slot);
-                                usingEngine = true;
-                                handoverPlayerToEngine(slot,
-                                        handoverDelayMs(lat, latMp),
-                                        handoverMs(lat, latMp));
-                                Log.d("NeuroMix", "deck " + id + " migrado a motor en "
-                                        + String.format("%.3f", start) + " s (motor "
-                                        + Math.round(lat * 1000) + " ms, player "
-                                        + Math.round(latMp * 1000) + " ms)");
-                            }
-                        }
-                        if (decoded == null) {
-                            host.status(name + ": motor propio no disponible, suena con Android.");
-                        } else {
-                            host.status(name + ": motor propio listo ("
-                                    + String.format("%.1f", decoded.durationSec()) + " s).");
-                        }
-                        updateInfo();
+                        onDecoded(u, decoded);
                     }
                 });
             }
         }, "nmx-decode-" + id + "-" + (System.currentTimeMillis() % 100000));
         t.setPriority(Thread.MIN_PRIORITY);
         t.start();
+    }
+
+    /** El PCM ya está listo: se lo queda el deck y, si ya sonaba, pasa al motor. */
+    private void onDecoded(Uri u, PcmTrack decoded) {
+        if (uri != u) return; // se cargó otra pista mientras decodificaba
+        pcm = decoded;
+        engineSynced = false;
+        if (decoded != null) {
+            decoded.setKeyLock(keyLock);
+            pushFx(decoded);
+        }
+        if (engine != null) engine.setPcm(engineSlot(), decoded);
+        Log.d("NeuroMix", "decode " + id + " ok=" + (decoded != null)
+                + (decoded == null ? "" : " sec=" + (int) decoded.durationSec()));
+        // Si se le dio play antes de terminar de decodificar, el audio salio por
+        // el MediaPlayer y ahi el FX va por los AudioEffect del sistema. Al
+        // quedar listo el motor se pasa la posicion y se sigue por el, para que
+        // el FX sea el mismo que el de la cadena propia.
+        if (decoded != null && ownEngine && engine.available()
+                && !usingEngine && player != null && prepared) {
+            boolean playing;
+            int pos;
+            try {
+                playing = player.isPlaying();
+                pos = player.getCurrentPosition();
+            } catch (Exception e) {
+                playing = false;
+                pos = 0;
+            }
+            if (playing) {
+                int slot = engineSlot();
+                decoded.setKeyLock(keyLock);
+                pushFx(decoded);
+                // El motor tarda un poco en sonar (el búfer de salida) y el
+                // MediaPlayer va retrasado respecto a la posición que declara.
+                // Se arranca el motor justo donde se está oyendo el
+                // reproductor, se espera a que suene y solo entonces se cruza,
+                // en un beat si hay rejilla. Las dos copias no llegan a sumarse
+                // más de un bloque: así no hay hueco ni cambio de sala.
+                double lat = engine.latencySec();
+                double latMp = playerLatencySec();
+                if (latMp < 0) latMp = PLAYER_LAT_FALLBACK;
+                double start = Math.max(0, pos / 1000.0 - latMp + lat);
+                engine.seekSec(slot, start);
+                engineSynced = true;
+                engine.setStep(slot, tempoMul);
+                engine.setGain(slot, 0f);
+                engine.prime();
+                engine.play(slot);
+                usingEngine = true;
+                handoverPlayerToEngine(slot);
+                Log.d("NeuroMix", "deck " + id + " migrado a motor en "
+                        + String.format("%.3f", start) + " s (motor "
+                        + Math.round(lat * 1000) + " ms, player "
+                        + Math.round(latMp * 1000) + " ms)");
+            }
+        }
+        if (decoded == null) {
+            host.status(name + ": motor propio no disponible, suena con Android.");
+        } else {
+            host.status(name + ": motor propio listo ("
+                    + String.format("%.1f", decoded.durationSec()) + " s).");
+        }
+        updateInfo();
     }
 
     /** El motor avisa de que la pista llegó al final (ya en el hilo principal). */
@@ -627,6 +643,11 @@ final class DeckView extends LinearLayout {
         return track;
     }
 
+    /** true si el PCM ya está decodificado y el motor puede sonar con él. */
+    boolean pcmReady() {
+        return pcm != null;
+    }
+
     void setAnalysis(AudioAnalyzer.Result result) {
         analysis = result;
         if (track != null && result != null) track.analysis = result;
@@ -751,8 +772,12 @@ final class DeckView extends LinearLayout {
     }
 
     double beatPhase() {
+        return beatPhaseAt(positionSec());
+    }
+
+    /** Fase dentro del beat (0 = justo en el golpe) para una posición dada. */
+    private double beatPhaseAt(double pos) {
         if (analysis == null || analysis.beats == null || analysis.beats.length == 0) return 0;
-        double pos = positionSec();
         double bpm = currentBpm();
         if (bpm <= 0) return 0;
         double beatInterval = 60.0 / bpm;
@@ -840,16 +865,15 @@ final class DeckView extends LinearLayout {
             engine.setStep(slot, tempoMul);
             engine.prime();
             if (playerPlaying) {
-                // El reproductor ya suena: el motor entra desde cero y las dos
-                // señales se cruzan lo que tarda el motor en oírse.
+                // El reproductor ya suena: el motor entra desde cero, se espera
+                // a que suene y se cruza en un beat. Nada de solapar las dos
+                // copias, que es lo que se oía como un cambio de sala.
                 engine.setGain(slot, 0f);
                 if (!engine.isPlaying(slot)) engine.play(slot);
                 Log.d("NeuroMix", "deck " + id + " relevo de player a motor (motor "
                         + Math.round(lat * 1000) + " ms, player "
                         + Math.round(latMp * 1000) + " ms)");
-                handoverPlayerToEngine(slot,
-                        handoverDelayMs(lat, latMp),
-                        handoverMs(lat, latMp));
+                handoverPlayerToEngine(slot);
             } else {
                 engine.setGain(slot, targetGain());
                 if (!engine.isPlaying(slot)) engine.play(slot);
@@ -913,25 +937,87 @@ final class DeckView extends LinearLayout {
     }
 
     /**
-     * Relevo del MediaPlayer al motor sin hueco: el motor arranca justo donde se
-     * está oyendo el reproductor y, en cuanto suena, se cruzan las dos
-     * ganancias. El reproductor tarda su propia latencia en apagarse, así que
-     * su fundido se retrasa para que coincida con el del motor: nunca hay un
-     * momento en el que no suene ninguno de los dos.
+     * Relevo del MediaPlayer al motor sin hueco ni cambio de color.
+     *
+     * El motor arranca justo donde se está oyendo el reproductor y con la
+     * ganancia a cero. Se espera a que su primer sample salga de verdad por el
+     * altavoz (lo dice la cabeza de reproducción del AudioTrack, no una
+     * estimación) y, si hay rejilla de beats, a que caiga en un beat: ahí se
+     * cambia de fuente en 12 ms. Las dos copias solo conviven esos 12 ms, así
+     * que no da tiempo a que se sumen con retraso y suenen huecas.
      */
-    private void handoverPlayerToEngine(final int slot, int delayMs, int ms) {
+    private void handoverPlayerToEngine(final int slot) {
         final MediaPlayer mp = player;
         if (mp == null) return;
         handoverActive = true;
-        final int steps = Math.max(4, Math.max(ms, 60) / 10);
-        final long stepMs = Math.max(1, Math.max(ms, 60) / steps);
+        double lat = playerLatencySec();
+        handoverPlayerLat = lat < 0 ? PLAYER_LAT_FALLBACK : lat;
+        Log.d("NeuroMix", "deck " + id + " relevo en " + handoverWaitMs(slot) + " ms (player "
+                + Math.round(handoverPlayerLat * 1000) + " ms)");
+        tickHandover(slot, mp);
+    }
+
+    /**
+     * Posición que se está oyendo por el MediaPlayer: la que declara menos su
+     * latencia (marca de tiempo de presentación).
+     */
+    private double playerAudibleSec() {
+        if (player == null) return 0;
+        try {
+            return Math.max(0, player.getCurrentPosition() / 1000.0 - handoverPlayerLat);
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
+    /**
+     * Espera al momento bueno para el cruce. Mientras espera, el reproductor
+     * sigue siendo el único que suena y su volumen sigue al fader: la espera no
+     * congela el nivel del deck.
+     */
+    private void tickHandover(final int slot, final MediaPlayer mp) {
+        if (!handoverActive) return;
+        if (player != mp) {
+            handoverActive = false;
+            return;
+        }
+        if (handoverWaitMs(slot) > 8) {
+            try {
+                float g = targetGain();
+                mp.setVolume(g, g);
+            } catch (Exception ignored) {
+            }
+            host.handler().postDelayed(new Runnable() {
+                public void run() {
+                    tickHandover(slot, mp);
+                }
+            }, 10);
+            return;
+        }
+        switchToEngine(slot, mp);
+    }
+
+    /** Cruce corto: el reproductor se calla mientras el motor entra. */
+    private void switchToEngine(final int slot, final MediaPlayer mp) {
+        if (!handoverActive) return;
+        if (player != mp) {
+            handoverActive = false;
+            return;
+        }
+        // Diagnóstico para el móvil: cuánto va el motor por delante o por detrás
+        // de lo que se está oyendo. Con desfase 0 el cruce es inaudible.
+        double pAudible = playerAudibleSec();
+        double eAudible = engine == null ? 0 : engine.audibleSec(slot);
+        Log.d("NeuroMix", "deck " + id + " relevo: player "
+                + String.format("%.3f", pAudible) + " s / motor "
+                + String.format("%.3f", eAudible) + " s (desfase "
+                + Math.round((eAudible - pAudible) * 1000) + " ms)");
+        final int steps = 3;
         for (int i = 1; i <= steps; i++) {
             final double t = (double) i / steps;
             host.handler().postDelayed(new Runnable() {
                 public void run() {
-                    if (player != mp) return;
-                    // Mismo nivel de referencia para las dos copias: el fader no
-                    // se mueve, solo se reparte entre reproductor y motor.
+                    if (!handoverActive || player != mp) return;
                     float base = targetGain();
                     float pv = (float) Math.cos(t * Math.PI / 2) * base;
                     try {
@@ -942,7 +1028,7 @@ final class DeckView extends LinearLayout {
                         engine.setGain(slot, (float) Math.sin(t * Math.PI / 2) * base);
                     }
                 }
-            }, delayMs + stepMs * i);
+            }, (long) i * 4);
         }
         host.handler().postDelayed(new Runnable() {
             public void run() {
@@ -957,21 +1043,32 @@ final class DeckView extends LinearLayout {
                 }
                 if (engine != null) engine.setGain(slot, targetGain());
             }
-        }, delayMs + stepMs * (steps + 1));
+        }, (long) (steps + 1) * 4 + 8);
     }
 
     /**
-     * Tiempo del cruce: lo que tarda el motor en sonar, con un mínimo audible.
+     * Espera hasta el cruce: lo que tarda el motor en sonar y, desde ahí, hasta
+     * el siguiente beat de la pista (en tiempo real, contando el tempo).
      */
-    private static int handoverMs(double engineLat, double playerLat) {
-        int ms = (int) Math.round(Math.max(engineLat * 1000.0, 60.0));
-        return Math.max(40, Math.min(300, ms));
-    }
-
-    /** Espera antes del cruce: lo que el reproductor va por detrás del motor. */
-    private static int handoverDelayMs(double engineLat, double playerLat) {
-        int ms = (int) Math.round((playerLat - engineLat) * 1000.0);
-        return Math.max(0, Math.min(400, ms));
+    private int handoverWaitMs(int slot) {
+        double engineMs = engine == null ? 60 : engine.msUntilAudible(slot);
+        if (engineMs < 0) engineMs = 0;
+        double bpm = currentBpm();
+        if (analysis != null && analysis.beats != null && analysis.beats.length > 0
+                && bpm > 0 && tempoMul > 0.2) {
+            double interval = 60.0 / bpm / tempoMul * 1000.0;
+            // El beat se cuenta desde lo que se oye por el reproductor, que es lo
+            // único que suena mientras el motor espera con la ganancia a cero.
+            double phase = beatPhaseAt(playerAudibleSec());
+            if (phase < 0 || phase > 1) phase = 0;
+            double toBeat = (1.0 - phase) * interval;
+            // Si el motor tarda más que ese beat, se espera al primero que caiga
+            // después de que ya se esté oyendo.
+            int guard = 0;
+            while (toBeat < engineMs && guard++ < 16) toBeat += interval;
+            engineMs = Math.max(engineMs, toBeat);
+        }
+        return (int) Math.round(Math.max(0, Math.min(1500, engineMs)));
     }
 
     /**

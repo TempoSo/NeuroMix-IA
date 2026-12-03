@@ -664,6 +664,57 @@ Artefactos de esta revision (sin cambiar versionCode, encima de la 1.6):
 - `neuromix-ia.apk` md5 `0e128f82...` -> https://gofile.io/d/y1YA3cr1
 - `neuromix-ia-motores.apk` md5 `141a86d2...` -> https://gofile.io/d/OVg7u0Tl
 - `neuromix-fuentes.zip` md5 `b82296a8...` -> https://gofile.io/d/tRIPqadS
-- Los tres responden HTTP 200. **Pendiente de oido en el movil.**
+- Los tres responden HTTP 200. Verificado de oido y por logcat en la revision 1.7
+  (ver abajo): el usuario ya no oye el corte.
+
+### 1.7 - BUG-23 cerrado por la via estructural (y nucleo DJ incluido)
+
+- **Version:** 1.7, `versionCode` 8.
+- **BUG-23, segunda capa.** El relevo corto seguia dependiendo de que el motor
+  estuviera caliente en el momento del cambio. Ahora el Automix deja
+  **decodificada en PCM** la pista siguiente 60 s antes del final
+  (`Library.peek()` + `PcmDecoder.warm()`), de modo que el deck entrante
+  arranca ya por el motor y no hay relevo que cruzar:
+  - `PcmDecoder.decode()` sale en cuanto `readMeta()` ve la cache completa, con
+    guarda `BUSY`/`DECODING` por fichero para no decodificar dos veces lo mismo.
+  - `startDecode()` es sincrono cuando la cache ya existe (rama cache-hit llama
+    a `onDecoded`), asi que cargar la pista no deja una ventana de `MediaPlayer`.
+  - `DeckView.pcmReady()` + `AutomixController.Host.incomingReady()` evitan
+    recargar el otro deck si ya tiene una pista distinta con PCM listo.
+  - El calentado se dispara cuando `dur - pos <= max(40, startBeforeEnd + 60)`
+    y se recuerda en `warmedLabel` para no repetirlo.
+- **Relevo, cuando si toca** (pista no cacheada): el motor arranca con ganancia
+  cero y espera a que el primer sample sea **audible de verdad**, medido con
+  `AudioTrack.getTimestamp()` (`MixEngine.audibleFrame()`), no con la cabeza de
+  reproduccion. Si hay rejilla se alinea al siguiente beat y el cruce dura
+  ~12 ms (3 pasos de 4 ms, seno/coseno). La posicion de arranque se corrige con
+  las dos latencias (motor y `MediaPlayer`, 80 ms de reserva).
+- **Nucleo DJ opcional incluido.** Se commitea el paquete `com.neuromix.dj`
+  (16 clases: `DjSession`, `PlanRunner`, `RulePlanner`, `PlanCodec`, `Json`,
+  `Library` de fichas, `Camelot`, `Cue`, `SetPlan`...) y sus adaptadores
+  `com.neuromix.ai.DjRuntime/DjCatalog/DjHostAdapter`. Es el cerebro que
+  ejecuta planes en JSON por compas; **por defecto esta inerte**: solo actua si
+  existe `files/dj/plan.json` o si se arranca con `dj_autoplan`. Sin plan, el
+  Automix de siempre manda. Compila y arranca, pero **no esta verificado en
+  dispositivo** mas alla del arranque.
+- **Verificado en el movil (POCO X6 Pro 5G):** el usuario confirma de oido que
+  **ya no hay corte** ni al cargar una pista nueva desde CLASSIC ni en la
+  transicion del Automix. Logcat en las dos direcciones:
+  `automix.beginTransition` -> `deck.play id=A/B prepared=true src=engine`, sin
+  ninguna linea `relevo` ni `migrado a motor`.
+- **Suites:** `AutomixLogicTest` 40/40 (incluye F01 calentado y F02 entrante
+  listo), `FxChainTest` 30/30, resto 33/33, paridad 100/100.
+
+Artefactos de la 1.7 (versionCode 8), HTTP 200 comprobado:
+
+- `neuromix-ia.apk` md5 `44a8a420...` -> https://gofile.io/d/lfy2ncox
+- `neuromix-ia-motores.apk` md5 `532c3dfc...` -> https://gofile.io/d/57GWWLIw
+- `neuromix-fuentes.zip` md5 `aadf3a92...` -> https://gofile.io/d/f5Tl7Lzi
+
+**Pendiente en el móvil:** instalar la 1.7 y confirmar que arranca con el núcleo
+DJ inerte (sin `files/dj/plan.json`). BUG-23 en sí ya estaba verificado de oído
+en el APK anterior; esta revisión solo añade el núcleo y sube versión.
+
+
 
 

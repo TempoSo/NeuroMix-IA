@@ -35,6 +35,10 @@ final class AutomixController {
         void action(String message);
         boolean ensureDecks();
         boolean prepareIncoming(String id);
+        /** true si el otro deck ya tiene una pista distinta y decodificada. */
+        boolean incomingReady(String id);
+        /** Deja decodificada la próxima de la cola sin tocar los decks. */
+        void warmNext(String id);
         void markPlayed(String id);
         String trackLabel(String id);
     }
@@ -72,6 +76,14 @@ final class AutomixController {
     private boolean active;
     private boolean transitioning;
     private boolean incomingPrepared;
+    /** Si false, el tick no dispara transiciones: manda el plan (PlanRunner). */
+    private boolean autoTrigger = true;
+    /** Duracion forzada (ms) de una transicion pedida por un plan. */
+    private int plannedDurationMs;
+    /** Pista entrante fijada por un plan: no se sustituye por la cola. */
+    private String pinnedIncoming;
+    /** Pista cuya siguiente ya se dejó decodificada (para no repetirlo). */
+    private String warmedLabel = "";
     private String current = "A";
     private String incoming = "B";
 
@@ -228,6 +240,55 @@ final class AutomixController {
     }
 
     // ------------------------------------------------------------------
+    // Control externo (plan del cerebro)
+    // ------------------------------------------------------------------
+
+    boolean isTransitioning() {
+        return transitioning;
+    }
+
+    boolean isAutoTrigger() {
+        return autoTrigger;
+    }
+
+    /**
+     * El automix determinista sigue sonando, pero deja de decidir cuando
+     * mezclar: eso lo hace el plan. Sin plan se vuelve a activar.
+     */
+    void setAutoTrigger(boolean value) {
+        autoTrigger = value;
+    }
+
+    /**
+     * Transicion pedida por un plan: el deck entrante ya lleva la pista
+     * elegida y la duracion se mide en compases, no en segundos sueltos.
+     */
+    void beginPlannedTransition(String styleName, int bars, String toTrackId) {
+        if (transitioning) return;
+        current = host.crossProgress() < 50 ? "A" : "B";
+        incoming = other(current);
+        incomingPrepared = false;
+        pinnedIncoming = toTrackId;
+
+        if (styleName != null) {
+            for (int i = 0; i < STYLES.length; i++) {
+                if (STYLES[i].equalsIgnoreCase(styleName)) {
+                    style = i;
+                    break;
+                }
+            }
+        }
+
+        int useBars = Math.max(4, Math.min(16, bars));
+        double bpm = host.currentBpm(current);
+        if (bpm <= 0) bpm = 120;
+        plannedDurationMs = (int) Math.max(4000,
+                Math.min(20000, useBars * 4 * 60.0 / bpm * 1000.0));
+
+        beginTransition();
+    }
+
+    // ------------------------------------------------------------------
     // Ciclo de reproducción
     // ------------------------------------------------------------------
 
@@ -247,6 +308,7 @@ final class AutomixController {
             return;
         }
         incomingPrepared = false;
+        warmedLabel = "";
         current = host.crossProgress() < 50 ? "A" : "B";
         if (shuffle && Math.random() < 0.5) {
             current = "A".equals(current) ? "B" : "A";
@@ -279,6 +341,8 @@ final class AutomixController {
         }
         active = false;
         transitioning = false;
+        plannedDurationMs = 0;
+        pinnedIncoming = null;
         handler.removeCallbacks(transitionStep);
         host.setAutoGain("A", 1f);
         host.setAutoGain("B", 1f);
@@ -306,6 +370,7 @@ final class AutomixController {
         if (!active || transitioning) return;
         // Phase locking: mantener los beats sincronizados.
         phaseLock(current, incoming);
+        if (!autoTrigger) return;
         double pos = host.positionSec(current);
         double dur = host.durationSec(current);
         if (dur <= 0) return;
@@ -314,8 +379,23 @@ final class AutomixController {
         if (maxSong > 0) trigger = Math.min(trigger, maxSong);
         if (trigger < 0) trigger = 0;
 
+        if ((dur - pos) <= Math.max(40, startBeforeEnd + 60)) {
+            // La siguiente se deja decodificada con mucha antelación: pasar el
+            // archivo a PCM tarda unos segundos (hasta ~25 s en un MP3 largo) y,
+            // si no está listo al empezar
+            // la transición, la pista entra por el reproductor de Android y el
+            // relevo al motor se oye a mitad del mix.
+            String label = host.trackLabel(current);
+            if (!label.equals(warmedLabel)) {
+                warmedLabel = label;
+                host.warmNext(current);
+            }
+        }
         if (!incomingPrepared && (dur - pos) <= Math.max(10, startBeforeEnd + 4)) {
-            incomingPrepared = host.prepareIncoming(incoming);
+            // Si el otro deck ya tiene una pista lista se usa esa, como en
+            // djay: cambiar la pista a última hora descuadra la transición y
+            // obliga a relevar del reproductor con el mix ya empezado.
+            incomingPrepared = host.incomingReady(incoming) || host.prepareIncoming(incoming);
             if (incomingPrepared) {
                 host.action("Siguiente preparado: " + host.trackLabel(incoming));
             }
@@ -457,9 +537,15 @@ final class AutomixController {
         // transición se dispara igual (BPM/fase se degradan hasta el análisis).
         // Exigirla impedía la transición y la canción terminaba en silencio.
         if (!incomingPrepared) {
-            incomingPrepared = host.prepareIncoming(incoming);
-            if (!incomingPrepared) return; // sin entrante aún: se reintenta en el tick
+            if (pinnedIncoming != null) {
+                // El plan ya dejo su pista en el deck entrante: no se toca.
+                incomingPrepared = true;
+            } else {
+                incomingPrepared = host.incomingReady(incoming) || host.prepareIncoming(incoming);
+                if (!incomingPrepared) return; // sin entrante aún: se reintenta en el tick
+            }
         }
+        pinnedIncoming = null;
         transitioning = true;
         // ALEATORIO elige un estilo real por transición, no solo cambia la etiqueta.
         activeStyle = style == 9 ? (int) (Math.random() * 9) : style;
@@ -612,6 +698,7 @@ final class AutomixController {
         // El deck que acaba de salir se recarga desde la cola (Up Next).
         boolean loadedNext = host.prepareIncoming(incoming);
         incomingPrepared = loadedNext;
+        warmedLabel = "";
         if (loadedNext) {
             host.action("Siguiente en cola: " + host.trackLabel(incoming));
         }
@@ -638,6 +725,11 @@ final class AutomixController {
     }
 
     private int transitionDuration(double bpm) {
+        if (plannedDurationMs > 0) {
+            int ms = plannedDurationMs;
+            plannedDurationMs = 0;
+            return ms;
+        }
         if (!autoDuration) {
             int seconds = durationInBars
                     ? (int) (BAR_OPTIONS[barsIndex] * 4 * 60.0 / Math.max(60, bpm))

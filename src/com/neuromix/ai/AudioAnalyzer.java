@@ -37,6 +37,13 @@ final class AudioAnalyzer {
         double introSec;
         // Punto de final inteligente (outro detectado).
         double outroSec;
+        // Energia normalizada (0..1) por compas. La pasada rapida solo cubre
+        // los primeros compases; la profunda cubre la pista entera.
+        float[] barEnergy;
+        // Numero de compases de la pista completa.
+        int durationBars;
+        // true si la pista se decodifico entera (secciones y mix points fiables).
+        boolean deep;
 
         double linearEnergy() {
             return Math.pow(10.0, energyDb / 20.0);
@@ -44,8 +51,10 @@ final class AudioAnalyzer {
     }
 
     private static final int WINDOW = 2048;
-    private static final int MAX_POINTS = 900;
-    private static final int MAX_SECONDS = 180;
+    /** ~42 s: suficiente para BPM, tonalidad y arranque de la pista. */
+    private static final int FAST_POINTS = 900;
+    /** ~15 min a 44.1 kHz. Suficiente para un set largo sin agotar memoria. */
+    private static final int MAX_FULL_POINTS = 20000;
 
     /** Clave de caché basada en la URI. */
     private static String cacheKey(Uri uri) {
@@ -85,6 +94,18 @@ final class AudioAnalyzer {
                 .apply();
     }
 
+    /**
+     * Duracion conocida por la cache rapida, sin decodificar nada.
+     *
+     * La biblioteca guarda solo BPM/key al cargar; el catalogo DJ necesita la
+     * duracion para calcular compases y mix points, y reconstruirla decodificando
+     * cada pista al arrancar seria carisimo. Devuelve 0 si no hay cache.
+     */
+    static double cachedDurationSec(Context ctx, Uri uri) {
+        Result cached = getCachedResult(ctx, uri);
+        return cached == null ? 0 : cached.durationSec;
+    }
+
     static Result analyze(Context ctx, Uri uri) throws Exception {
         // Intentar cargar desde caché.
         Result cached = getCachedResult(ctx, uri);
@@ -93,6 +114,19 @@ final class AudioAnalyzer {
             // Por simplicidad, retornar el cached.
             return cached;
         }
+        return decode(ctx, uri, false);
+    }
+
+    /**
+     * Segunda pasada: decodifica la pista completa para obtener energia por
+     * compas, secciones y mix points. Corre en segundo plano, nunca bloquea
+     * el arranque ni el hilo de audio.
+     */
+    static Result analyzeDeep(Context ctx, Uri uri) throws Exception {
+        return decode(ctx, uri, true);
+    }
+
+    private static Result decode(Context ctx, Uri uri, boolean deep) throws Exception {
         MediaExtractor extractor = new MediaExtractor();
         MediaCodec codec = null;
         try {
@@ -130,15 +164,23 @@ final class AudioAnalyzer {
             ByteBuffer[] outputBuffers = codec.getOutputBuffers();
             MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
 
-            float[] sums = new float[MAX_POINTS];
-            int[] counts = new int[MAX_POINTS];
+            int pointCap = FAST_POINTS;
+            if (deep) {
+                pointCap = durationUs > 0
+                        ? (int) Math.ceil(durationUs / 1_000_000.0 * sampleRate / WINDOW) + 8
+                        : MAX_FULL_POINTS;
+                pointCap = Math.max(FAST_POINTS, Math.min(MAX_FULL_POINTS, pointCap));
+            }
+
+            float[] sums = new float[pointCap];
+            int[] counts = new int[pointCap];
             int point = 0;
             long decodedFrames = 0;
-            final long capFrames = (long) sampleRate * MAX_SECONDS;
+            final long capFrames = (long) MAX_FULL_POINTS * WINDOW;
             boolean inputDone = false;
             boolean outputDone = false;
 
-            while (!outputDone && point < MAX_POINTS && decodedFrames < capFrames) {
+            while (!outputDone && point < pointCap && decodedFrames < capFrames) {
                 if (!inputDone) {
                     int inIndex = codec.dequeueInputBuffer(5000);
                     if (inIndex >= 0) {
@@ -159,7 +201,7 @@ final class AudioAnalyzer {
                 while (true) {
                     int outIndex = codec.dequeueOutputBuffer(info, 5000);
                     if (outIndex >= 0) {
-                        if (info.size >= 2 && info.size % 2 == 0 && point < MAX_POINTS) {
+                        if (info.size >= 2 && info.size % 2 == 0 && point < pointCap) {
                             ByteBuffer out = outputBuffers[outIndex];
                             out.position(info.offset);
                             out.limit(info.offset + info.size);
@@ -172,7 +214,7 @@ final class AudioAnalyzer {
                                 decodedFrames++;
                                 if (counts[point] >= WINDOW) {
                                     point++;
-                                    if (point >= MAX_POINTS) break;
+                                    if (point >= pointCap) break;
                                 }
                             }
                         }
@@ -251,7 +293,10 @@ final class AudioAnalyzer {
             r.outroSec = outroSec;
             // Fase del beat: posición del primer beat dentro del compás.
             r.beatPhase = beats.length > 0 ? (beats[0] % (60.0 / bpm)) / (60.0 / bpm) : 0;
-            setCachedResult(ctx, uri, r);
+            r.barEnergy = barEnergy(envelope, secondsPerPoint, bpm, r.durationSec);
+            r.durationBars = r.barEnergy == null ? 0 : r.barEnergy.length;
+            r.deep = deep;
+            if (!deep) setCachedResult(ctx, uri, r);
             return r;
         } finally {
             if (codec != null) {
@@ -263,6 +308,39 @@ final class AudioAnalyzer {
             }
             extractor.release();
         }
+    }
+
+    /**
+     * Energia RMS media por compas (4/4), normalizada a 0..1.
+     *
+     * Solo la pasada profunda cubre la pista entera; la rapida deja en cero los
+     * compases que no llego a decodificar, y DjCatalog lo sabe por
+     * {@link Result#deep}.
+     */
+    private static float[] barEnergy(float[] envelope, double secondsPerPoint,
+                                     double bpm, double durationSec) {
+        if (bpm <= 0 || durationSec <= 0 || envelope == null || envelope.length == 0) return null;
+        double barSec = 240.0 / bpm;
+        int bars = (int) Math.ceil(durationSec / barSec);
+        if (bars <= 0) return null;
+        double[] sum = new double[bars];
+        int[] count = new int[bars];
+        for (int i = 0; i < envelope.length; i++) {
+            int b = (int) (i * secondsPerPoint / barSec);
+            if (b < 0 || b >= bars) continue;
+            sum[b] += envelope[i];
+            count[b]++;
+        }
+        float[] out = new float[bars];
+        float max = 0;
+        for (int b = 0; b < bars; b++) {
+            out[b] = (float) (count[b] > 0 ? sum[b] / count[b] : 0);
+            if (out[b] > max) max = out[b];
+        }
+        if (max > 1e-6f) {
+            for (int b = 0; b < bars; b++) out[b] = Math.min(1f, out[b] / max);
+        }
+        return out;
     }
 
     /**

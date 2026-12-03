@@ -106,9 +106,15 @@ final class PcmDecoder {
         }
     }
 
+    /** Pistas que se están decodificando ahora mismo, por ruta de caché. */
+    private static final Object DECODING = new Object();
+    private static final java.util.Set<String> BUSY = new java.util.HashSet<>();
+
     /**
      * Decodifica la URI a {@code out}. Devuelve true si hay audio.
      * Si el archivo ya existe y está completo, no hace nada y devuelve true.
+     * Dos llamadas para la misma pista no se pisan: la segunda espera a la
+     * primera, porque el calentado de la cola puede coincidir con un deck.
      */
     static boolean decode(Context ctx, Uri uri, File out, Progress progress,
                           boolean[] cancel) {
@@ -116,6 +122,44 @@ final class PcmDecoder {
             if (progress != null) progress.onProgress(100);
             return true;
         }
+        String key = out.getAbsolutePath();
+        synchronized (DECODING) {
+            while (BUSY.contains(key)) {
+                try {
+                    DECODING.wait(100);
+                } catch (InterruptedException e) {
+                    return false;
+                }
+            }
+            if (readMeta(out) != null) {
+                if (progress != null) progress.onProgress(100);
+                return true;
+            }
+            BUSY.add(key);
+        }
+        try {
+            return decodeNow(ctx, uri, out, progress, cancel);
+        } finally {
+            synchronized (DECODING) {
+                BUSY.remove(key);
+                DECODING.notifyAll();
+            }
+        }
+    }
+
+    /**
+     * Deja la pista en la caché de PCM para que el deck arranque al instante.
+     * Llamar desde un hilo de fondo; si ya estaba, vuelve enseguida.
+     */
+    static void warm(Context ctx, Uri uri) {
+        if (ctx == null || uri == null) return;
+        File out = fileFor(ctx, uri);
+        if (readMeta(out) != null) return;
+        decode(ctx, uri, out, null, null);
+    }
+
+    private static boolean decodeNow(Context ctx, Uri uri, File out, Progress progress,
+                                     boolean[] cancel) {
         if (cancel != null && cancel[0]) return false;
 
         MediaExtractor extractor = new MediaExtractor();

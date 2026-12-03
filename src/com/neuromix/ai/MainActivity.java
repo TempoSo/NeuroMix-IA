@@ -326,6 +326,9 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
 
     private AutomixController automix;
 
+    /** Nucleo DJ (catalogo + plan + analisis profundo). Null si esta apagado. */
+    private DjRuntime djRuntime;
+
     private Library library;
 
     private int libraryFilter = Library.FILTER_ALL;
@@ -540,6 +543,21 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
         automix.setMaxSongIndex(Math.max(0, Math.min(AutomixController.MAX_SONG_OPTIONS.length - 1,
 
                 settings.getInt("automix_max_song", 0))));
+
+
+
+        // Nucleo DJ opcional: por defecto escucha files/dj/plan.json y ejecuta
+        // lo que escriba Nexo. Con --ez dj false (o dj_engine false) la app
+        // queda exactamente como siempre.
+        boolean djOn = getIntent() == null || getIntent().getBooleanExtra("dj", true);
+        if (djOn && getIntent() != null && getIntent().hasExtra("dj_engine")) {
+            djOn = getIntent().getBooleanExtra("dj_engine", true);
+        }
+        if (djOn) {
+
+            djRuntime = new DjRuntime(this, automix, handler);
+
+        }
 
 
 
@@ -1401,7 +1419,7 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
 
     /** Deck al mando: el que tenga el crossfader de su lado. */
 
-    private DeckView currentDeck() {
+    DeckView currentDeck() {
 
         return crossfader != null && crossfader.getProgress() >= 50 ? deckB : deckA;
 
@@ -3313,7 +3331,7 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
 
                     ? "Detenido · " + recLog.length() + " caracteres de registro"
 
-                    : "Detenido � WAV: " + out);
+                    : "Detenido · WAV: " + out);
 
         }
 
@@ -5155,6 +5173,8 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
 
             deckB.refresh();
 
+            if (djRuntime != null) djRuntime.tick();
+
             automix.tick();
 
             refreshNowPlaying();
@@ -5518,10 +5538,59 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
 
 
 
-    private DeckView deck(String id) {
+    DeckView deck(String id) {
 
         return "A".equals(id) ? deckA : deckB;
 
+    }
+
+
+
+    // ------------------------------------------------------------------
+    // Puente con el nucleo DJ (com.neuromix.dj)
+    // ------------------------------------------------------------------
+
+    DeckView deckAt(int index) {
+        return index == 0 ? deckA : deckB;
+    }
+
+    List<Track> allTracks() {
+        return library == null ? new ArrayList<Track>() : library.songs();
+    }
+
+    /** Ficha de biblioteca a partir del id estable del plan ("t" + hash). */
+    Track trackById(String id) {
+        if (id == null || library == null) return null;
+        for (Track t : library.songs()) {
+            if (id.equals(DjCatalog.idFor(t))) return t;
+        }
+        for (int i = 0; i < 2; i++) {
+            DeckView d = deckAt(i);
+            Track t = d == null ? null : d.currentTrack();
+            if (t != null && id.equals(DjCatalog.idFor(t))) return t;
+        }
+        return null;
+    }
+
+    /** Carga una pista concreta (no la siguiente de la cola) en un deck. */
+    boolean loadTrackInto(String deckId, String trackId) {
+        Track t = trackById(trackId);
+        if (t == null) {
+            onStatus("DJ: pista no encontrada " + trackId);
+            return false;
+        }
+        DeckView d = deck(deckId);
+        Track now = d.currentTrack();
+        if (now != null && now.equals(t) && d.uri != null) return true;
+        // load() ya libera y detiene el deck: no hace falta pausar antes.
+        d.load(t);
+        if (d.uri == null) return false;
+        onDeckChanged(d);
+        analyzeTrack(t);
+        updateAutomixRanges();
+        refreshLibrary();
+        action("DJ precarga " + deckId + ": " + t.name);
+        return true;
     }
 
 
@@ -5581,7 +5650,6 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
     /** Carga en el deck indicado la siguiente pista de la cola (Up Next). */
 
     public boolean prepareIncoming(String id) {
-
         DeckView d = deck(id);
 
         Track otherTrack = deck("A".equals(id) ? "B" : "A").currentTrack();
@@ -5602,6 +5670,44 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
 
         return true;
 
+    }
+
+
+
+    /**
+     * El otro deck ya tiene una pista distinta y su PCM está listo: la
+     * transición puede ir a lo que hay cargado, como en djay, sin pasar por
+     * cargar otra pista a última hora (eso obliga a relevar del reproductor).
+     */
+    public boolean incomingReady(String id) {
+        DeckView d = deck(id);
+        if (d == null || d.uri == null || !d.pcmReady()) return false;
+        Track mine = d.currentTrack();
+        if (mine == null) return false;
+        Track other = deck("A".equals(id) ? "B" : "A").currentTrack();
+        return other == null || !mine.equals(other);
+    }
+
+
+
+    /**
+     * Deja decodificada la próxima pista de la cola sin tocar ningún deck. Se
+     * llama bastante antes del final: cuando llegue el turno, el motor arranca
+     * al instante y la transición no releva nada del reproductor.
+     */
+    public void warmNext(String id) {
+        DeckView d = deck(id);
+        if (d == null) return;
+        Track other = deck("A".equals(id) ? "B" : "A").currentTrack();
+        Track next = library.peek(d.currentTrack(), other);
+        if (next == null || next.uri == null) return;
+        final android.net.Uri u = next.uri;
+        final android.content.Context ctx = this;
+        new Thread(new Runnable() {
+            public void run() {
+                PcmDecoder.warm(ctx, u);
+            }
+        }, "nmx-warm").start();
     }
 
 
@@ -5979,6 +6085,8 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
         if (library != null) library.save(this);
 
         handler.removeCallbacks(ticker);
+
+        if (djRuntime != null) djRuntime.stop();
 
         if (automix != null) automix.stop();
 
