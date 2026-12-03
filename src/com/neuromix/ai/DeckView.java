@@ -44,6 +44,8 @@ final class DeckView extends LinearLayout {
         void onSyncDeck(DeckView deck);
         void onSetCue(DeckView deck);
         void onTrackEnded(DeckView deck);
+        /** La pista no se pudo abrir ni por MediaPlayer ni por el motor propio. */
+        void onTrackMissing(DeckView deck, Track track);
     }
 
     final String id;
@@ -628,6 +630,8 @@ final class DeckView extends LinearLayout {
         }
         host.toast("No se pudo abrir " + name + ". Prueba otra vez o elige otra pista.");
         host.status(name + ": no se pudo abrir (anotado en registros).");
+        // Si ademas el archivo ya no esta, la biblioteca se limpia sola.
+        if (track != null) host.onTrackMissing(this, track);
     }
 
     /** Carga una pista de la biblioteca y aplica su análisis si ya está listo. */

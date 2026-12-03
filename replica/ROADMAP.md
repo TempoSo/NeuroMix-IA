@@ -92,6 +92,19 @@ solo faltaba UI: BPM y tonalidad ya se calculaban al analizar la pista.
   `LibraryFilterTest` cubre texto, tildes, tolerancias y bordes de BPM, y la
   rueda Camelot (38 casos).
 
+**1.9.1 — biblioteca sin filas muertas.** Probando la 1.9 en el móvil real
+salieron dos filas sin nombre ni BPM que al tocarlas fallaban con `ENOENT`: eran
+pistas guardadas cuyo archivo ya no estaba (se borró o se movió). djay tampoco
+deja entradas muertas, así que:
+
+- Al arrancar, un barrido en segundo plano abre cada URI y quita de la
+  biblioteca (y de la cola/historial) las que responden "no encontrado"; avisa
+  con un toast (`Quitadas N pistas que ya no están en el móvil`).
+- Si un deck no puede abrir una pista y el archivo ya no existe, se quita en
+  ese momento. Solo se da por perdida con `FileNotFoundException`: un permiso,
+  un códec raro o un archivo ocupado no borran nada.
+- Un nombre guardado en blanco cae al propio URI en vez de dejar la fila muda.
+
 ---
 
 ## 3. Lo que duele ahora, por orden
@@ -178,7 +191,8 @@ hot cues múltiples (4–8 por deck), beat jump y quantize.
 | BUG-23 (corte al relevar MediaPlayer → motor) | **verificado de oído y por logcat** (1.7): relevo corto de ~12 ms alineado al beat + caché del tema siguiente calentada 60 s antes, así que la transición va motor→motor sin relevo (`deck.play … src=engine`, sin `migrado a motor`) |
 | Núcleo DJ opcional (`com.neuromix.dj`) | **fuera de la app** (1.8): movido a `..\nexo-integracion\`; ningún ajuste de la UI lo necesita |
 | Camelot + mapa de secciones (1.8) | **verificado en emulador API 33** (1.9): la línea del deck sale `GROOVE · -01:40 · 123.0 BPM · 7A · +0%` y la banda de secciones pinta el verde de GROOVE (rgb 58,153,119) sobre la onda |
-| Buscador y filtros BPM/MATCH (1.9) | **probado en emulador API 33**: buscar `dri` deja `1 de 7`; `BPM ±4 %` deja `1 de 5` y `±16 %` deja `2 de 5`; el análisis de fondo pasa de `analizando 3` a `analizando 2` mientras corre. El chip `MATCH` no se pudo probar en esa sesión porque el deck no llegó a cargar pista (MediaPlayer `-38` en el emulador); la rueda va cubierta por `LibraryFilterTest` |
+| Buscador y filtros BPM/MATCH (1.9) | **verificado en móvil real** 2311DRK48G (Android 16) con la 1.9.1: `corazon` deja `2 de 13` (Corazón Herido y Junto a Tu Corazón); `MATCH 7A` deja `6 de 13` (5×7A + 1×7B); `BPM ±4 %` → `1 de 13`, `±8 %` → `2 de 13`, `±16 %` → `3 de 13` sobre una referencia de 83 BPM; apagado → `13 Canciones`. El `-38` de MediaPlayer del emulador es transitorio en el móvil: la pista abre al 2.º intento |
+| Barrido de pistas muertas (1.9.1) | **verificado en móvil real**: la biblioteca bajó de 15 a 13 canciones al arrancar (2 filas fantasma con `ENOENT`), la cola de 10 a 9, y los decks y filtros siguen cargando después. El borrado al tocar una pista muerta queda **no verificado** (haría falta borrar un archivo con la app abierta) |
 | Fase 4 | no existe todavía |
 
 Sin ADB, todo lo que no sea medible por archivo (crujidos, latencia, respuesta

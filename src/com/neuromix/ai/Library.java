@@ -69,8 +69,11 @@ final class Library {
             if (line.length() == 0) continue;
             String[] parts = line.split("\t");
             try {
-                Track t = new Track(Uri.parse(parts[0]),
-                        parts.length > 2 ? parts[2] : parts[0]);
+                // Un nombre en blanco (entradas viejas o archivos sin metadatos)
+                // dejaba la fila muda: se cae al propio URI.
+                String savedName = parts.length > 2 ? parts[2].trim() : "";
+                String name = savedName.isEmpty() ? parts[0] : parts[2];
+                Track t = new Track(Uri.parse(parts[0]), name);
                 t.favorite = parts.length > 1 && "1".equals(parts[1]);
                 if (parts.length > 3) t.artist = parts[3];
                 if (parts.length > 4) t.key = parts[4];
@@ -157,6 +160,20 @@ final class Library {
         queue.add(track);
         changed();
         return true;
+    }
+
+    /**
+     * Saca una pista de la biblioteca (archivo borrado o movido) y de todo lo
+     * que la referencia: cola, historial y lista de espera. djay tampoco deja
+     * entradas muertas ocupando sitio.
+     */
+    boolean remove(Track track) {
+        if (track == null) return false;
+        boolean gone = songs.remove(track);
+        queue.remove(track);
+        history.remove(track);
+        if (gone) changed();
+        return gone;
     }
 
     List<Track> songs() {

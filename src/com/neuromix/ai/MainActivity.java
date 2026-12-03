@@ -548,6 +548,12 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
 
         library = Library.load(this);
 
+        // Arranque: fuera las filas cuyo archivo ya no existe (se borró o se
+        // movió). Va despues de montar la UI para poder avisar con un toast.
+        handler.post(new Runnable() {
+            public void run() { pruneMissingTracks(); }
+        });
+
         library.setListener(new Library.Listener() {
 
             public void onChange() {
@@ -2916,7 +2922,6 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
 
     /** Pista de referencia de los filtros: la que suena en un deck, A primero. */
     private Track filterReference() {
-
         Track t = deckA == null ? null : deckA.currentTrack();
 
         if (t == null && deckB != null) t = deckB.currentTrack();
@@ -2925,8 +2930,86 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
 
     }
 
-    private void cycleBpmFilter() {
+    /**
+     * true si el archivo de la pista ya no está. Solo se da por perdida cuando
+     * el proveedor responde "no encontrado": un fallo de permiso, un codec
+     * raro o un archivo ocupado no deben borrar nada de la biblioteca.
+     */
+    private boolean fileGone(Track t) {
+        if (t == null) return false;
+        if (t.uri == null) return true;
+        android.content.res.AssetFileDescriptor afd = null;
+        try {
+            afd = getContentResolver().openAssetFileDescriptor(t.uri, "r");
+            return false;
+        } catch (java.io.FileNotFoundException e) {
+            return true;
+        } catch (Exception e) {
+            return false;
+        } finally {
+            if (afd != null) {
+                try {
+                    afd.close();
+                } catch (Exception ignored) {
+                }
+            }
+        }
+    }
 
+    /** Quita una pista de la biblioteca si su archivo ya no existe. */
+    private void dropIfGone(final Track t) {
+        if (t == null || library == null) return;
+        new Thread(new Runnable() {
+            public void run() {
+                if (!fileGone(t)) return;
+                handler.post(new Runnable() {
+                    public void run() {
+                        String label = t.name == null || t.name.trim().isEmpty()
+                                ? "una pista" : t.name;
+                        if (!library.remove(t)) return;
+                        library.save(MainActivity.this);
+                        refreshLibrary();
+                        toast("Quitada de la biblioteca " + label
+                                + ": el archivo ya no está en el móvil");
+                    }
+                });
+            }
+        }).start();
+    }
+
+    /**
+     * Barrido de arranque: las pistas cuyo archivo se borró o se movió dejan de
+     * ocupar una fila (y de contar en "N canciones"). Va en segundo plano porque
+     * abre cada URI una vez.
+     */
+    private void pruneMissingTracks() {
+        if (library == null) return;
+        new Thread(new Runnable() {
+            public void run() {
+                final List<Track> gone = new ArrayList<>();
+                for (Track t : library.songs()) {
+                    if (fileGone(t)) gone.add(t);
+                }
+                if (gone.isEmpty()) return;
+                handler.post(new Runnable() {
+                    public void run() {
+                        int n = 0;
+                        for (Track t : gone) {
+                            if (library.remove(t)) n++;
+                        }
+                        if (n <= 0) return;
+                        library.save(MainActivity.this);
+                        refreshLibrary();
+                        toast(n == 1
+                                ? "Quitada 1 pista que ya no está en el móvil"
+                                : "Quitadas " + n + " pistas que ya no están en el móvil");
+                    }
+                });
+            }
+        }).start();
+    }
+
+    private void cycleBpmFilter() {
         Track ref = filterReference();
 
         if (ref == null || ref.analysis == null || ref.analysis.bpm <= 0) {
@@ -5670,8 +5753,12 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
 
 
 
-    private void onStatus(String msg) {
+    /** Un deck no pudo abrir la pista ni con MediaPlayer ni con el motor propio. */
+    public void onTrackMissing(DeckView deck, Track track) {
+        dropIfGone(track);
+    }
 
+    private void onStatus(String msg) {
         if (aiStatus != null) aiStatus.setText(msg);
 
         if (autoStatus != null) autoStatus.setText(brief(msg));

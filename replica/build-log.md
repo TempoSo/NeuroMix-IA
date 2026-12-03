@@ -823,3 +823,41 @@ Artefactos de la 1.9 (versionCode 10), subidos y con HTTP 200:
   van en el mensaje del commit. Si se escriben aqui, el propio zip cambia y el
   md5 deja de valer.
 
+
+## 1.9.1 - biblioteca sin filas muertas (versionCode 11)
+
+Probando la 1.9 en el movil real aparecieron dos filas sin nombre ni BPM. Al
+tocarlas, el deck fallaba con `ENOENT`: eran pistas guardadas cuyo archivo ya no
+estaba en el movil.
+
+- `Library.remove(Track)`: saca la pista de canciones, cola e historial y avisa.
+- `Library.load`: un nombre guardado en blanco cae al URI en vez de dejar la fila
+  muda.
+- `MainActivity.pruneMissingTracks()`: barrido de arranque en segundo plano que
+  abre cada URI; las que responden `FileNotFoundException` se quitan y se guarda
+  la biblioteca. Solo `FileNotFoundException` cuenta: permisos, codecs raros o
+  archivos ocupados no borran nada.
+- `DeckView.Host.onTrackMissing` + `MainActivity.dropIfGone`: si un deck no abre
+  una pista, se comprueba el archivo y se quita en ese momento.
+
+Verificado en movil real 2311DRK48G (Android 16, 1220x2712) con la 1.9.1
+instalada encima de la 1.9:
+
+- Al arrancar, la biblioteca pasa de 15 a 13 canciones y la cola de 10 a 9; las
+  dos filas fantasma desaparecen.
+- Tras la limpieza los decks siguen cargando (`decode A ok=true sec=243`) y los
+  filtros responden.
+- Buscador: `corazon` deja `2 de 13` (Corazón Herido y Junto a Tu Corazón).
+- Filtros con referencia de 83 BPM / 7A: `MATCH 7A` deja `6 de 13` (5x7A + 1x7B);
+  `BPM ±4 %` deja `1 de 13`, `±8 %` deja `2 de 13`, `±16 %` deja `3 de 13`;
+  apagado vuelve a `13 Canciones`.
+- **No verificado:** el borrado inmediato al tocar una pista muerta (haría
+  falta borrar un archivo con la app abierta); el barrido de arranque ya cubre
+  el mismo caso.
+
+Suites en verde: MidiBle 16, MixMath 24, PcmTrack 45, Resample 17, TimeStretch
+31, FxChain 30, Sections 35, LibraryFilter 38, AutomixLogic 40, contract 33/33 y
+paridad 100/100.
+
+Artefactos de la 1.9.1 (versionCode 11): ver el mensaje del commit; el md5 de
+`neuromix-fuentes.zip` no se escribe aqui porque el propio zip cambiaria.
