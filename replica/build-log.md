@@ -643,4 +643,27 @@ clean-room `motors/` no existe, asi que los dos ultimos son el APK simple).
 - `neuromix-fuentes.zip` md5 `bbc25abf...` -> https://gofile.io/d/1wYBgoBh
 - Los tres responden HTTP 200.
 
+### 1.6 - BUG-23: el corte de ~0,1 s al relevar el MediaPlayer
+
+- **BUG-23:** al migrar del `MediaPlayer` al motor se oia un corte seco. La
+  migracion pausaba el reproductor a la vez que arrancaba el motor, y el motor
+  no suena hasta pasado el bufer de salida: en medio quedaba silencio. En las
+  transiciones aparecia a los ~6 s porque es cuando acaba de decodificar la
+  pista entrante que se carga al arrancar la transicion.
+- **Arreglo:** `handoverPlayerToEngine()` cruza las dos ganancias en seno y
+  coseno y arranca el motor en la posicion que se esta oyendo, con las dos
+  latencias: la del motor medida con `AudioTrack.getTimestamp` y la del
+  `MediaPlayer` con `MediaPlayer.getTimestamp` (80 ms por defecto si el equipo
+  no la da). Mientras dura el cruce, `applyGain` no pisa las dos curvas.
+  `MixEngine.prime()` mantiene el `AudioTrack` lleno de silencio para que el
+  arranque en frio no deje hueco.
+- Log nuevo: `deck A migrado a motor en 4.819 s (motor 58 ms, player 132 ms)`.
+
+Artefactos de esta revision (sin cambiar versionCode, encima de la 1.6):
+
+- `neuromix-ia.apk` md5 `0e128f82...` -> https://gofile.io/d/y1YA3cr1
+- `neuromix-ia-motores.apk` md5 `141a86d2...` -> https://gofile.io/d/OVg7u0Tl
+- `neuromix-fuentes.zip` md5 `b82296a8...` -> https://gofile.io/d/tRIPqadS
+- Los tres responden HTTP 200. **Pendiente de oido en el movil.**
+
 
