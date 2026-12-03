@@ -102,7 +102,9 @@ Verificado en el móvil (1.5 → 1.6) con ADB, logcat y grabaciones del usuario:
 - Cola del reverb medida en JVM tras apagar: −25 dB a 100 ms, −38 dB a 500 ms,
   −48 dB a 900 ms y silencio a 1,4 s.
 - BUG-20 (OOM con pistas largas a 48 kHz) encontrado en esta campaña de
-  pruebas y arreglado: ver `bugs.md`.
+  pruebas y arreglado: ver `bugs.md`. Reproducido ya en el móvil con el APK 1.6
+  y un WAV de 3 min a 48 kHz: remuestrea, suena y el tiempo avanza sin crash
+  (PSS 76–89 MB).
 
 ### 2. Fase 4 — reloj de beats, loops y cues
 

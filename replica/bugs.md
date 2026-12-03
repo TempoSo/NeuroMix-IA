@@ -531,9 +531,11 @@ Pairs of numbers (medidos con el mismo test):
   ~24 000 floats en vez de 25 millones. `ResampleTest` tiene un caso nuevo
   ("búfer acotado con pista larga a 48 kHz") y la duración de salida no cambia
   (7 938 030 frames antes y después).
-- **Estado:** arreglado en la 1.6, verificado en JVM y con el APK en el móvil
-  (suite 17 casos). Falta reproducir el caso exacto en el móvil con el WAV de
-  3 min; en esta campaña el WAV de prueba se cargó en el build anterior.
+- **Estado:** arreglado en la 1.6 y **reproducido en el móvil** con el caso
+  exacto: WAV de 3 min a 48 kHz (`/sdcard/Music/nmx48.wav`, 34,6 MB) cargado en
+  el deck A del APK release. Logcat: `pista a 48000 Hz: se remuestrea a 44100
+  Hz`, la pista suena y el tiempo avanza de `-03:00` a `-02:13` sin crash; PSS
+  entre 76 y 89 MB durante y después del decode. Suite `ResampleTest` 17 casos.
 
 ## BUG-21 - El panel REC decía "INICIAR REC" con la grabación en marcha
 
