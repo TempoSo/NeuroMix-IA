@@ -26,6 +26,8 @@ $sources = @(
     (Join-Path $repo "src\com\neuromix\ai\SchroederReverb.java"),
     (Join-Path $repo "src\com\neuromix\ai\DeckFx.java"),
     (Join-Path $repo "src\com\neuromix\ai\PcmTrack.java"),
+    (Join-Path $repo "src\com\neuromix\ai\Camelot.java"),
+    (Join-Path $repo "src\com\neuromix\ai\Sections.java"),
     (Join-Path $root "AutomixLogicTest.java"),
     (Join-Path $root "MidiBleCodecTest.java"),
     (Join-Path $root "MixMathTest.java"),
@@ -33,7 +35,8 @@ $sources = @(
     (Join-Path $root "ResampleTest.java"),
     (Join-Path $root "TimeStretchTest.java"),
     (Join-Path $root "StretchQualityTest.java"),
-    (Join-Path $root "FxChainTest.java")
+    (Join-Path $root "FxChainTest.java"),
+    (Join-Path $root "SectionsTest.java")
 )
 & javac -encoding UTF-8 -d $out $sources
 if ($LASTEXITCODE -ne 0) { throw "javac e2e fallo" }
@@ -61,6 +64,9 @@ if ($LASTEXITCODE -ne 0) { throw "StretchQualityTest fallo" }
 
 & java -cp $out com.neuromix.ai.FxChainTest
 if ($LASTEXITCODE -ne 0) { throw "FxChainTest fallo" }
+
+& java -cp $out com.neuromix.ai.SectionsTest
+if ($LASTEXITCODE -ne 0) { throw "SectionsTest fallo" }
 
 & python (Join-Path $root "contract_checks.py")
 if ($LASTEXITCODE -ne 0) { throw "contract_checks fallo" }

@@ -718,3 +718,45 @@ en el APK anterior; esta revisión solo añade el núcleo y sube versión.
 
 
 
+
+### 1.8 - fuera el nucleo de Nexo, dentro el plus propio (03/12)
+
+- **Version:** 1.8, `versionCode` 9.
+- **Fuera `com.neuromix.dj`:** las 17 clases del nucleo y los 3 adaptadores
+  (`DjRuntime`, `DjCatalog`, `DjHostAdapter`). Era la integracion con **Nexo**;
+  NeuroMix no tiene cerebro propio, asi que sin `files/dj/plan.json` solo
+  metia coste en el ticker. Copia intacta en `..\nexo-integracion\` (19 .java)
+  para la otra app.
+- **Ganchos quitados:** `DjRuntime` en `MainActivity`, `RulePlanner` y su rama
+  `autoplan`, `AutomixController.beginPlannedTransition/setAutoTrigger`, los
+  campos `autoTrigger`, `plannedDurationMs` y `pinnedIncoming`, el puente
+  `deckAt/allTracks/trackById/loadTrackInto` y `AudioAnalyzer.cachedDurationSec`.
+  El automix vuelve a su ruta unica (tick -> beginTransition -> cola).
+- **Se queda, como plus sobre djay:**
+  - **Camelot en el deck:** `Camelot.fromKey("A min") -> "8A"`; la linea del
+    deck pasa a `-03:12 · 128.0 BPM · 8A · +0%`.
+  - **Mapa de secciones en la onda:** `Sections` agrupa la energia por compas
+    de 8 en 8 y etiqueta INTRO / GROOVE / BUILD / DROP / BREAK / OUTRO. La onda
+    pinta una banda de color arriba y la seccion actual sale al principio de la
+    linea de BPM.
+  - **Cache:** la pasada profunda guarda `_bars` (un digito por compas) y
+    `_deep` junto al BPM; `Library.load` la reengancha con
+    `AudioAnalyzer.attachDeep`, asi que al reiniciar no se vuelve a decodificar.
+  - **Hilo propio:** `deepExecutor` de un solo hilo, separado del de analisis,
+    para que el BPM rapido y el PCM del deck no esperen.
+- **build.ps1 -Debuggable:** variante de pruebas con `android:debuggable` para
+  poder usar `run-as` al leer la cache PCM.
+- **Suites:** `SectionsTest` nuevo (clasificacion + Camelot, 35 casos);
+  `AutomixLogicTest` 40/40, `FxChainTest` 30/30, resto 33/33, paridad 100/100.
+- **No verificado en dispositivo:** el `8A` en el deck y la banda de secciones
+  hay que verlos en el movil; ADB seguia caido al cerrar la revision.
+
+Artefactos de la 1.8 (versionCode 9), subidos y con HTTP 200:
+
+- `neuromix-ia.apk` md5 `04edcbf6e7c9d82e5910f6185b3625bc`
+  -> https://gofile.io/d/Sc6Mz2H2
+- `neuromix-ia-motores.apk` md5 `c1097159da4d219d4ee11b2b2865ea75`
+  -> https://gofile.io/d/8xk1kHv6
+- `neuromix-fuentes.zip` (107 entradas de `git ls-files`) -> https://gofile.io/d/0uJLhqal
+  El md5 del zip va en el mensaje del commit: si se escribe aqui, el propio zip
+  cambia y el md5 deja de valer.

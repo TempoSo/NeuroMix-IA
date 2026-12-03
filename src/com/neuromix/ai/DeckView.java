@@ -88,6 +88,8 @@ final class DeckView extends LinearLayout {
     Track track;
     String name = "sin pista";
     AudioAnalyzer.Result analysis;
+    /** Mapa de secciones de la pasada profunda (null si no hay). */
+    Sections.Section[] sections;
     double tempoMul = 1.0;
     float userVolume = 1.0f;
     /** Ganancia global (Volumen Principal). Se multiplica, no pisa el fader del deck. */
@@ -657,6 +659,13 @@ final class DeckView extends LinearLayout {
             wave.setBeatGrid(result.bpm, result.durationSec);
             // setDropMark espera segundos; la onda ya conoce la duración.
             wave.setDropMark(result.durationSec > 0 ? (float) result.dropSec : -1f);
+            sections = Sections.of(result.barEnergy, result.deep);
+            int bars = result.durationBars > 0 ? result.durationBars
+                    : (result.barEnergy == null ? 0 : result.barEnergy.length);
+            wave.setSections(sections, bars);
+        } else {
+            sections = null;
+            wave.setSections(null, 0);
         }
     }
 
@@ -1327,9 +1336,18 @@ final class DeckView extends LinearLayout {
         double d = durationSec();
         double left = d > 0 ? Math.max(0, d - positionSec()) : 0;
         String remain = d > 0 ? String.format("-%02d:%02d", (int) left / 60, (int) left % 60) : "--:--";
+        // Tonalidad util (Camelot) y seccion actual si la pista tiene mapa.
+        String key = Camelot.fromKey(analysis == null ? null : analysis.key);
+        String section = "";
+        if (sections != null) {
+            Sections.Section s = Sections.at(sections, Sections.barAt(positionSec(), base));
+            if (s != null) section = s.label() + "  ·  ";
+        }
         title.setText(uri == null ? "Toca para cargar" : name);
         title.setTextColor(uri == null ? host.palette().muted : host.palette().text);
-        info.setText(remain + "  ·  " + bpm + " BPM" + (compact ? "" : "  ·  " + pitch));
+        info.setText(section + remain + "  ·  " + bpm + " BPM"
+                + (key.isEmpty() ? "" : "  ·  " + key)
+                + (compact ? "" : "  ·  " + pitch));
     }
 
     void refresh() {
@@ -1383,6 +1401,8 @@ final class DeckView extends LinearLayout {
         wave.setBeatGrid(0, 0);
         wave.setDropMark(-1f);
         wave.setMarkers(-1f, -1f, -1f);
+        wave.setSections(null, 0);
+        sections = null;
         autoGain = 1.0f;
         cueSec = -1;
         showPlaying(false);

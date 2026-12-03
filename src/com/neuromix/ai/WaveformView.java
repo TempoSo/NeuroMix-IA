@@ -24,6 +24,7 @@ final class WaveformView extends View {
     private final Paint gridPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint strongGridPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint barLabelPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint sectionPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF barRect = new RectF();
 
     private float[] data = new float[0];
@@ -37,6 +38,8 @@ final class WaveformView extends View {
     private float dropMark = -1f;
     private double bpmGrid;
     private double durationGrid;
+    private Sections.Section[] sections;
+    private int sectionBars;
 
     WaveformView(Context ctx) {
         super(ctx);
@@ -117,6 +120,16 @@ final class WaveformView extends View {
         invalidate();
     }
 
+    /**
+     * Mapa de secciones: banda de color en la parte alta de la onda. Se pasa
+     * null cuando la pista no tiene analisis profundo.
+     */
+    void setSections(Sections.Section[] value, int bars) {
+        sections = value;
+        sectionBars = value == null ? 0 : Math.max(1, bars);
+        invalidate();
+    }
+
     /** Rangos del Automix: inicio, fin y zona de transición (0..1). */
     void setMarkers(float start, float end, float transition) {
         startMark = start;
@@ -177,6 +190,19 @@ final class WaveformView extends View {
 
         drawBeatGrid(canvas, w, h);
 
+        if (sections != null && sectionBars > 0) {
+            // Banda de secciones arriba: se lee de un vistazo sin tapar la onda.
+            float strip = Math.max(4f * getResources().getDisplayMetrics().density,
+                    h * 0.12f);
+            strip = Math.min(strip, h * 0.22f);
+            for (Sections.Section s : sections) {
+                float x0 = (float) s.startBar / sectionBars * w;
+                float x1 = (float) (s.endBar + 1) / sectionBars * w;
+                sectionPaint.setColor(sectionColor(s.type));
+                canvas.drawRect(x0, 0, Math.max(x0 + 1f, x1), strip, sectionPaint);
+            }
+        }
+
         if (endMark >= 0f && transitionMark > 0f) {
             float x0 = Math.max(0f, Math.min(1f, endMark - transitionMark)) * w;
             float x1 = Math.max(0f, Math.min(1f, endMark)) * w;
@@ -205,8 +231,19 @@ final class WaveformView extends View {
         canvas.drawLine(hx, 0, hx, h, headPaint);
     }
 
-    private void drawBeatGrid(Canvas canvas, int w, int h) {
-        if (bpmGrid <= 0 || durationGrid <= 0) return;
+    /** Colores fijos por tipo de seccion (no dependen del acento del deck). */
+    static int sectionColor(int type) {
+        switch (type) {
+            case Sections.INTRO: return Color.argb(205, 120, 138, 156);
+            case Sections.BUILD: return Color.argb(215, 232, 184, 75);
+            case Sections.DROP: return Color.argb(225, 226, 87, 76);
+            case Sections.BREAK: return Color.argb(215, 74, 143, 224);
+            case Sections.OUTRO: return Color.argb(205, 107, 114, 128);
+            default: return Color.argb(205, 63, 182, 139);
+        }
+    }
+
+    private void drawBeatGrid(Canvas canvas, int w, int h) {        if (bpmGrid <= 0 || durationGrid <= 0) return;
         double barSec = 4.0 * 60.0 / bpmGrid;
         int count = 0;
         for (int bar = 1; bar < 400; bar++) {

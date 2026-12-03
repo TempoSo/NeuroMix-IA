@@ -67,14 +67,17 @@ final class AudioAnalyzer {
         String key = cacheKey(uri);
         if (!prefs.contains(key)) return null;
         try {
-            // Por simplicidad, solo guardamos el BPM y la key.
-            // El envelope y beats se recalculan.
+            // Por simplicidad, solo guardamos el BPM, la key y la energia por
+            // compas. El envelope y beats se recalculan.
             Result r = new Result();
             r.bpm = prefs.getFloat(key + "_bpm", 0);
             r.key = prefs.getString(key + "_key", "—");
             r.energyDb = prefs.getFloat(key + "_energy", 0);
             r.durationSec = prefs.getFloat(key + "_dur", 0);
             r.sampleRate = prefs.getInt(key + "_sr", 44100);
+            r.deep = prefs.getBoolean(key + "_deep", false);
+            r.barEnergy = decodeBars(prefs.getString(key + "_bars", ""));
+            r.durationBars = r.barEnergy == null ? 0 : r.barEnergy.length;
             return r;
         } catch (Exception ignored) {
             return null;
@@ -85,25 +88,56 @@ final class AudioAnalyzer {
     private static void setCachedResult(Context ctx, Uri uri, Result r) {
         SharedPreferences prefs = ctx.getSharedPreferences("neuromix_analysis_cache", Context.MODE_PRIVATE);
         String key = cacheKey(uri);
-        prefs.edit()
+        boolean hadDeep = prefs.getBoolean(key + "_deep", false);
+        SharedPreferences.Editor ed = prefs.edit()
                 .putFloat(key + "_bpm", (float) r.bpm)
                 .putString(key + "_key", r.key)
                 .putFloat(key + "_energy", (float) r.energyDb)
                 .putFloat(key + "_dur", (float) r.durationSec)
-                .putInt(key + "_sr", r.sampleRate)
-                .apply();
+                .putInt(key + "_sr", r.sampleRate);
+        // Una pasada rapida no puede pisar el mapa completo ya guardado.
+        if (r.deep || !hadDeep) {
+            String bars = encodeBars(r.barEnergy);
+            if (bars != null) ed.putString(key + "_bars", bars);
+            ed.putBoolean(key + "_deep", r.deep);
+        }
+        ed.apply();
+    }
+
+    /** 0..1 por compas -> un digito por compas (compacto para SharedPreferences). */
+    private static String encodeBars(float[] bars) {
+        if (bars == null || bars.length == 0) return null;
+        StringBuilder sb = new StringBuilder(bars.length);
+        for (float b : bars) {
+            int v = Math.round(Math.max(0f, Math.min(1f, b)) * 9f);
+            if (v < 0) v = 0;
+            if (v > 9) v = 9;
+            sb.append((char) ('0' + v));
+        }
+        return sb.toString();
+    }
+
+    private static float[] decodeBars(String code) {
+        if (code == null || code.isEmpty()) return null;
+        float[] out = new float[code.length()];
+        for (int i = 0; i < code.length(); i++) {
+            char c = code.charAt(i);
+            out[i] = c < '0' || c > '9' ? 0f : (c - '0') / 9f;
+        }
+        return out;
     }
 
     /**
-     * Duracion conocida por la cache rapida, sin decodificar nada.
-     *
-     * La biblioteca guarda solo BPM/key al cargar; el catalogo DJ necesita la
-     * duracion para calcular compases y mix points, y reconstruirla decodificando
-     * cada pista al arrancar seria carisimo. Devuelve 0 si no hay cache.
+     * Completa un resultado que viene de la biblioteca (solo BPM y tonalidad)
+     * con el mapa de compases que si se llego a guardar en una pasada profunda.
      */
-    static double cachedDurationSec(Context ctx, Uri uri) {
+    static void attachDeep(Context ctx, Result r, Uri uri) {
+        if (r == null || uri == null || r.deep) return;
         Result cached = getCachedResult(ctx, uri);
-        return cached == null ? 0 : cached.durationSec;
+        if (cached == null || !cached.deep || cached.barEnergy == null) return;
+        r.barEnergy = cached.barEnergy;
+        r.durationBars = cached.durationBars;
+        r.deep = true;
     }
 
     static Result analyze(Context ctx, Uri uri) throws Exception {
@@ -296,7 +330,7 @@ final class AudioAnalyzer {
             r.barEnergy = barEnergy(envelope, secondsPerPoint, bpm, r.durationSec);
             r.durationBars = r.barEnergy == null ? 0 : r.barEnergy.length;
             r.deep = deep;
-            if (!deep) setCachedResult(ctx, uri, r);
+            setCachedResult(ctx, uri, r);
             return r;
         } finally {
             if (codec != null) {
@@ -314,8 +348,8 @@ final class AudioAnalyzer {
      * Energia RMS media por compas (4/4), normalizada a 0..1.
      *
      * Solo la pasada profunda cubre la pista entera; la rapida deja en cero los
-     * compases que no llego a decodificar, y DjCatalog lo sabe por
-     * {@link Result#deep}.
+     * compases que no llego a decodificar, y solo la profunda se usa para el
+     * mapa de secciones.
      */
     private static float[] barEnergy(float[] envelope, double secondsPerPoint,
                                      double bpm, double durationSec) {

@@ -1,15 +1,16 @@
-package com.neuromix.dj;
+package com.neuromix.ai;
 
 import java.util.Locale;
 
 /**
- * Convierte la tonalidad que detecta AudioAnalyzer ("C maj", "A min") al
- * sistema Camelot que usan los planes ("8B", "8A").
+ * Tonalidad en notación Camelot ("8A", "8B"), la que usan los DJ para saber
+ * qué temas pegan entre sí: mismo número con otra letra es la relativa, y los
+ * números vecinos están a un semitono.
  *
- * Es una tabla cerrada: si la tonalidad no se reconoce se devuelve una cadena
- * vacia para que el validador solo emita un aviso, nunca un error.
+ * Es una tabla cerrada: si la tonalidad no se reconoce se devuelve cadena
+ * vacía y el deck simplemente no la muestra.
  */
-public final class Camelot {
+final class Camelot {
 
     private static final String[] MAJOR = {
             "8B", "3B", "10B", "5B", "12B", "7B", "2B", "9B", "4B", "11B", "6B", "1B"
@@ -25,12 +26,13 @@ public final class Camelot {
     }
 
     /** "C maj" -> "8B"; "A min" -> "8A"; desconocido -> "". */
-    public static String fromKey(String key) {
+    static String fromKey(String key) {
         if (key == null) return "";
-        String value = key.trim();
+        String value = key.trim().toUpperCase(Locale.ROOT);
         if (value.isEmpty() || value.equals("—") || value.equals("-")) return "";
+        if (isCamelot(value)) return value;
 
-        boolean minor = value.toLowerCase(Locale.ROOT).contains("min");
+        boolean minor = value.contains("MIN");
         String root = value.split("\\s+")[0];
         int pc = pitchClass(root);
         if (pc < 0) return "";
@@ -38,7 +40,7 @@ public final class Camelot {
     }
 
     /** Devuelve 0..11 para C..B, o -1 si no se reconoce. */
-    public static int pitchClass(String root) {
+    static int pitchClass(String root) {
         if (root == null) return -1;
         String r = root.trim().toUpperCase(Locale.ROOT);
         if (r.isEmpty()) return -1;
@@ -65,8 +67,8 @@ public final class Camelot {
         return base;
     }
 
-    /** Para tests y para el estado: "8A" -> true. */
-    public static boolean isCamelot(String value) {
+    /** true si ya viene en Camelot ("8A"). */
+    static boolean isCamelot(String value) {
         if (value == null || value.length() < 2) return false;
         char last = value.charAt(value.length() - 1);
         if (last != 'A' && last != 'B') return false;

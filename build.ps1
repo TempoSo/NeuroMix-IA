@@ -5,15 +5,19 @@
     .\build.ps1 -WithMotors           -> APK con librerias/dex de motors/ incluidos
     .\build.ps1 -WithMotors -OutName neuromix-ia-motores
     .\build.ps1 -Release              -> APK de release (dex sin depuracion)
+    .\build.ps1 -Debuggable           -> APK android:debuggable (run-as en pruebas)
 #>
 param(
     [switch]$WithMotors,
     [switch]$Release,
+    [switch]$Debuggable,
     [string]$OutName = ""
 )
 
 if ([string]::IsNullOrWhiteSpace($OutName)) {
-    $OutName = if ($Release) { "neuromix-ia-release" } else { "neuromix-ia" }
+    if ($Release) { $OutName = "neuromix-ia-release" }
+    elseif ($Debuggable) { $OutName = "neuromix-ia-debug" }
+    else { $OutName = "neuromix-ia" }
 }
 
 $ErrorActionPreference = "Stop"
@@ -62,6 +66,7 @@ $aaptArgs = @(
     "--target-sdk-version", "35",
     "--auto-add-overlay"
 )
+if ($Debuggable) { $aaptArgs += "--debug-mode" }
 & (Join-Path $bt "aapt2.exe") $aaptArgs
 if ($LASTEXITCODE -ne 0) { Fail "aapt2 link fallo" }
 

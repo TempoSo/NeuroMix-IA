@@ -138,6 +138,13 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
 
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
 
+    /** Pasada profunda (mapa de secciones): hilo propio para no retrasar el analisis rapido. */
+    private final ExecutorService deepExecutor = Executors.newSingleThreadExecutor();
+
+    /** Pistas con analisis profundo en cola o en curso. */
+    private final java.util.Set<String> deepQueued =
+            java.util.Collections.synchronizedSet(new java.util.HashSet<String>());
+
 
 
     private Palette palette;
@@ -325,9 +332,6 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
 
 
     private AutomixController automix;
-
-    /** Nucleo DJ (catalogo + plan + analisis profundo). Null si esta apagado. */
-    private DjRuntime djRuntime;
 
     private Library library;
 
@@ -543,21 +547,6 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
         automix.setMaxSongIndex(Math.max(0, Math.min(AutomixController.MAX_SONG_OPTIONS.length - 1,
 
                 settings.getInt("automix_max_song", 0))));
-
-
-
-        // Nucleo DJ opcional: por defecto escucha files/dj/plan.json y ejecuta
-        // lo que escriba Nexo. Con --ez dj false (o dj_engine false) la app
-        // queda exactamente como siempre.
-        boolean djOn = getIntent() == null || getIntent().getBooleanExtra("dj", true);
-        if (djOn && getIntent() != null && getIntent().hasExtra("dj_engine")) {
-            djOn = getIntent().getBooleanExtra("dj_engine", true);
-        }
-        if (djOn) {
-
-            djRuntime = new DjRuntime(this, automix, handler);
-
-        }
 
 
 
@@ -2862,7 +2851,12 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
 
     private void analyzeTrack(final Track t) {
 
-        if (t == null || t.analysis != null) return;
+        if (t == null) return;
+
+        // El mapa de secciones se calcula aparte y no bloquea el BPM.
+        ensureDeep(t);
+
+        if (t.analysis != null) return;
 
         executor.execute(new Runnable() {
 
@@ -2927,6 +2921,39 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
     }
 
 
+
+    /**
+     * Pasada profunda en segundo plano: energia por compas y mapa de
+     * secciones. Solo una vez por pista; el resultado se guarda en cache y al
+     * reiniciar vuelve desde Library.load sin volver a decodificar.
+     */
+    private void ensureDeep(final Track t) {
+        if (t == null || t.uri == null || deepExecutor.isShutdown()) return;
+        if (t.analysis != null && t.analysis.deep) return;
+        final String id = t.uri.toString();
+        if (!deepQueued.add(id)) return;
+        deepExecutor.execute(new Runnable() {
+            public void run() {
+                AudioAnalyzer.Result deep = null;
+                try {
+                    deep = AudioAnalyzer.analyzeDeep(MainActivity.this, t.uri);
+                } catch (Exception e) {
+                    Log.d("NeuroMix", "deep " + id + ": " + e);
+                }
+                final AudioAnalyzer.Result result = deep;
+                handler.post(new Runnable() {
+                    public void run() {
+                        deepQueued.remove(id);
+                        if (result == null || result.barEnergy == null) return;
+                        t.analysis = result;
+                        if (deckA.currentTrack() == t) deckA.setAnalysis(result);
+                        if (deckB.currentTrack() == t) deckB.setAnalysis(result);
+                        refreshLibrary();
+                    }
+                });
+            }
+        });
+    }
 
     // ------------------------------------------------------------------
 
@@ -5043,7 +5070,11 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
 
     private void analyze(final DeckView d) {
 
-        if (d.uri == null || d.analysis != null) return;
+        if (d.uri == null) return;
+
+        ensureDeep(d.currentTrack());
+
+        if (d.analysis != null) return;
 
         try {
 
@@ -5172,8 +5203,6 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
             deckA.refresh();
 
             deckB.refresh();
-
-            if (djRuntime != null) djRuntime.tick();
 
             automix.tick();
 
@@ -5542,55 +5571,6 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
 
         return "A".equals(id) ? deckA : deckB;
 
-    }
-
-
-
-    // ------------------------------------------------------------------
-    // Puente con el nucleo DJ (com.neuromix.dj)
-    // ------------------------------------------------------------------
-
-    DeckView deckAt(int index) {
-        return index == 0 ? deckA : deckB;
-    }
-
-    List<Track> allTracks() {
-        return library == null ? new ArrayList<Track>() : library.songs();
-    }
-
-    /** Ficha de biblioteca a partir del id estable del plan ("t" + hash). */
-    Track trackById(String id) {
-        if (id == null || library == null) return null;
-        for (Track t : library.songs()) {
-            if (id.equals(DjCatalog.idFor(t))) return t;
-        }
-        for (int i = 0; i < 2; i++) {
-            DeckView d = deckAt(i);
-            Track t = d == null ? null : d.currentTrack();
-            if (t != null && id.equals(DjCatalog.idFor(t))) return t;
-        }
-        return null;
-    }
-
-    /** Carga una pista concreta (no la siguiente de la cola) en un deck. */
-    boolean loadTrackInto(String deckId, String trackId) {
-        Track t = trackById(trackId);
-        if (t == null) {
-            onStatus("DJ: pista no encontrada " + trackId);
-            return false;
-        }
-        DeckView d = deck(deckId);
-        Track now = d.currentTrack();
-        if (now != null && now.equals(t) && d.uri != null) return true;
-        // load() ya libera y detiene el deck: no hace falta pausar antes.
-        d.load(t);
-        if (d.uri == null) return false;
-        onDeckChanged(d);
-        analyzeTrack(t);
-        updateAutomixRanges();
-        refreshLibrary();
-        action("DJ precarga " + deckId + ": " + t.name);
-        return true;
     }
 
 
@@ -6086,8 +6066,6 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
 
         handler.removeCallbacks(ticker);
 
-        if (djRuntime != null) djRuntime.stop();
-
         if (automix != null) automix.stop();
 
         if (mixdownActive) {
@@ -6117,6 +6095,8 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
         if (mixEngine != null) mixEngine.release();
 
         executor.shutdownNow();
+
+        deepExecutor.shutdownNow();
 
         super.onDestroy();
 

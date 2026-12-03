@@ -76,12 +76,6 @@ final class AutomixController {
     private boolean active;
     private boolean transitioning;
     private boolean incomingPrepared;
-    /** Si false, el tick no dispara transiciones: manda el plan (PlanRunner). */
-    private boolean autoTrigger = true;
-    /** Duracion forzada (ms) de una transicion pedida por un plan. */
-    private int plannedDurationMs;
-    /** Pista entrante fijada por un plan: no se sustituye por la cola. */
-    private String pinnedIncoming;
     /** Pista cuya siguiente ya se dejó decodificada (para no repetirlo). */
     private String warmedLabel = "";
     private String current = "A";
@@ -240,52 +234,11 @@ final class AutomixController {
     }
 
     // ------------------------------------------------------------------
-    // Control externo (plan del cerebro)
+    // Estado para la interfaz
     // ------------------------------------------------------------------
 
     boolean isTransitioning() {
         return transitioning;
-    }
-
-    boolean isAutoTrigger() {
-        return autoTrigger;
-    }
-
-    /**
-     * El automix determinista sigue sonando, pero deja de decidir cuando
-     * mezclar: eso lo hace el plan. Sin plan se vuelve a activar.
-     */
-    void setAutoTrigger(boolean value) {
-        autoTrigger = value;
-    }
-
-    /**
-     * Transicion pedida por un plan: el deck entrante ya lleva la pista
-     * elegida y la duracion se mide en compases, no en segundos sueltos.
-     */
-    void beginPlannedTransition(String styleName, int bars, String toTrackId) {
-        if (transitioning) return;
-        current = host.crossProgress() < 50 ? "A" : "B";
-        incoming = other(current);
-        incomingPrepared = false;
-        pinnedIncoming = toTrackId;
-
-        if (styleName != null) {
-            for (int i = 0; i < STYLES.length; i++) {
-                if (STYLES[i].equalsIgnoreCase(styleName)) {
-                    style = i;
-                    break;
-                }
-            }
-        }
-
-        int useBars = Math.max(4, Math.min(16, bars));
-        double bpm = host.currentBpm(current);
-        if (bpm <= 0) bpm = 120;
-        plannedDurationMs = (int) Math.max(4000,
-                Math.min(20000, useBars * 4 * 60.0 / bpm * 1000.0));
-
-        beginTransition();
     }
 
     // ------------------------------------------------------------------
@@ -341,8 +294,6 @@ final class AutomixController {
         }
         active = false;
         transitioning = false;
-        plannedDurationMs = 0;
-        pinnedIncoming = null;
         handler.removeCallbacks(transitionStep);
         host.setAutoGain("A", 1f);
         host.setAutoGain("B", 1f);
@@ -370,7 +321,6 @@ final class AutomixController {
         if (!active || transitioning) return;
         // Phase locking: mantener los beats sincronizados.
         phaseLock(current, incoming);
-        if (!autoTrigger) return;
         double pos = host.positionSec(current);
         double dur = host.durationSec(current);
         if (dur <= 0) return;
@@ -537,15 +487,9 @@ final class AutomixController {
         // transición se dispara igual (BPM/fase se degradan hasta el análisis).
         // Exigirla impedía la transición y la canción terminaba en silencio.
         if (!incomingPrepared) {
-            if (pinnedIncoming != null) {
-                // El plan ya dejo su pista en el deck entrante: no se toca.
-                incomingPrepared = true;
-            } else {
-                incomingPrepared = host.incomingReady(incoming) || host.prepareIncoming(incoming);
-                if (!incomingPrepared) return; // sin entrante aún: se reintenta en el tick
-            }
+            incomingPrepared = host.incomingReady(incoming) || host.prepareIncoming(incoming);
+            if (!incomingPrepared) return;
         }
-        pinnedIncoming = null;
         transitioning = true;
         // ALEATORIO elige un estilo real por transición, no solo cambia la etiqueta.
         activeStyle = style == 9 ? (int) (Math.random() * 9) : style;
@@ -725,11 +669,6 @@ final class AutomixController {
     }
 
     private int transitionDuration(double bpm) {
-        if (plannedDurationMs > 0) {
-            int ms = plannedDurationMs;
-            plannedDurationMs = 0;
-            return ms;
-        }
         if (!autoDuration) {
             int seconds = durationInBars
                     ? (int) (BAR_OPTIONS[barsIndex] * 4 * 60.0 / Math.max(60, bpm))

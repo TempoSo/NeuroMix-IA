@@ -76,6 +76,9 @@ final class Library {
                             t.analysis = new AudioAnalyzer.Result();
                             t.analysis.bpm = bpm;
                             t.analysis.key = parts.length > 6 ? parts[6] : "—";
+                            // Si la pasada profunda ya se guardo, el mapa de
+                            // secciones y la energia por compas vuelven gratis.
+                            AudioAnalyzer.attachDeep(ctx, t.analysis, t.uri);
                         }
                     } catch (Exception ignored) {
                     }

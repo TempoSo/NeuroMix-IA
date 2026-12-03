@@ -44,12 +44,31 @@ después, en la 1.5. Ya está corregido en `build-log.md`.
 | **2.3** | Vocoder de fase como sustituto del WSOLA | **cerrado, no se porta** | kit 01–05 + 1–1,6 dB peor de media |
 | **3** | **Biquads propios: EQ de 3 bandas, filtro y reverb** | **hecho** (1.5, verificado de oído en la 1.6) | `FxChainTest` 30 casos |
 | **4** | **Reloj de beats único: loops y cues por muestra** | **PENDIENTE** | — |
-| **4.1** | **Núcleo DJ de planes en JSON** (`com.neuromix.dj`): fachada, validador, ejecutor por compás | **incluido en 1.7, inerte por defecto** | compila y arranca; sin suite propia todavía |
+| **4.1** | **Núcleo DJ de planes en JSON** (`com.neuromix.dj`): fachada, validador, ejecutor por compás | **fuera de NeuroMix** (1.8): era la integración con Nexo y se movió a `..\nexo-integracion\` | ninguna: la app no lo usa |
 
 Fase 2.3 cerrada con la escucha del usuario delante: a 0,8× WSOLA y vocoder casi
 iguales, a 1,2× el WSOLA suena mejor, y la medida ya decía que el vocoder pierde
 hasta 9 dB en un tercio de octava. El prototipo `tools/pv_probe.py` queda como
 referencia, fuera de la app.
+
+**1.8 — fuera el núcleo de planes, dentro el plus propio.** El paquete
+`com.neuromix.dj` (19 clases entre núcleo y adaptadores) era la integración con
+**Nexo**, el cerebro externo. NeuroMix no tiene cerebro propio: sin nadie que
+escriba `files/dj/plan.json` solo añadía coste (tick con escaneo de catálogo,
+`state.json` cada 2 s y sondeo cada 500 ms). Se movió entero a
+`..\nexo-integracion\` y se quitaron sus ganchos (`DjRuntime`, `RulePlanner`,
+`beginPlannedTransition`, `autoTrigger`, `plannedDurationMs`, `pinnedIncoming`).
+
+Lo que sí es de la réplica se quedó, como plus sobre djay:
+
+- **Tonalidad Camelot en el deck**: `analysis.key` ("A min") se muestra como `8A`
+  junto al BPM, que es como lo lee un DJ. Tabla cerrada, sin CPU.
+- **Mapa de secciones en la onda**: la pasada profunda mide energía por compás y
+  la agrupa de 8 en 8 (INTRO / GROOVE / BUILD / DROP / BREAK / OUTRO); se pinta
+  como banda de color en la parte alta de la onda y la sección actual sale en la
+  línea de BPM. Se calcula una vez en segundo plano (hilo aparte), se guarda en
+  caché (`_bars`/`_deep`) y vuelve al reiniciar sin decodificar de nuevo.
+  `SectionsTest` cubre la clasificación y `Camelot.fromKey`.
 
 ---
 
@@ -135,7 +154,8 @@ hot cues múltiples (4–8 por deck), beat jump y quantize.
 | BUG-16 (reintento de carga) | **verificado** (1.5): varias pistas seguidas cargan y suenan |
 | Fase 3 (EQ, filtro, reverb) | **verificado de oído** (1.6): BASS con cuerpo, EQ y cola de reverb; los tres juntos limpios |
 | BUG-23 (corte al relevar MediaPlayer → motor) | **verificado de oído y por logcat** (1.7): relevo corto de ~12 ms alineado al beat + caché del tema siguiente calentada 60 s antes, así que la transición va motor→motor sin relevo (`deck.play … src=engine`, sin `migrado a motor`) |
-| Núcleo DJ opcional (`com.neuromix.dj`) | **compila; sin verificar en dispositivo**: inerte sin `files/dj/plan.json`, no toca el automix. Falta instalarlo y arrancarlo |
+| Núcleo DJ opcional (`com.neuromix.dj`) | **fuera de la app** (1.8): movido a `..\nexo-integracion\`; ningún ajuste de la UI lo necesita |
+| Camelot + mapa de secciones (1.8) | **compila y suite verde; sin verificar en dispositivo**: el `8A` y la banda de secciones hay que verlos en el móvil |
 | Fase 4 | no existe todavía |
 
 Sin ADB, todo lo que no sea medible por archivo (crujidos, latencia, respuesta
