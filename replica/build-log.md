@@ -859,5 +859,12 @@ Suites en verde: MidiBle 16, MixMath 24, PcmTrack 45, Resample 17, TimeStretch
 31, FxChain 30, Sections 35, LibraryFilter 38, AutomixLogic 40, contract 33/33 y
 paridad 100/100.
 
-Artefactos de la 1.9.1 (versionCode 11): ver el mensaje del commit; el md5 de
-`neuromix-fuentes.zip` no se escribe aqui porque el propio zip cambiaria.
+Artefactos de la 1.9.1 (versionCode 11), subidos y con HTTP 200:
+
+- `neuromix-ia.apk` md5 `83236402da63b3ae7590acc667c1ea99`
+  -> https://gofile.io/d/R0MFMV01
+- `neuromix-ia-motores.apk` md5 `0d52137333dc29c39766498830acda49`
+  -> https://gofile.io/d/Y3kQ3GBg
+- `neuromix-fuentes.zip` (111 archivos de `git ls-files`): el md5 y el enlace
+  van en el mensaje del commit. Si se escriben aqui, el propio zip cambia y el
+  md5 deja de valer.
