@@ -6,6 +6,7 @@ import android.content.Context;
 import android.database.Cursor;
 import android.media.AudioManager;
 import android.media.MediaPlayer;
+import android.media.MediaTimestamp;
 import android.media.audiofx.BassBoost;
 import android.media.audiofx.Equalizer;
 import android.media.audiofx.PresetReverb;
@@ -79,6 +80,8 @@ final class DeckView extends LinearLayout {
     private boolean ownEngine = true;
     /** La primera vez que arranca el motor hay que heredar la posición del MediaPlayer. */
     private boolean engineSynced;
+    /** Cruce de ganancias en marcha entre el MediaPlayer y el motor. */
+    private volatile boolean handoverActive;
     Uri uri;
     Track track;
     String name = "sin pista";
@@ -403,15 +406,30 @@ final class DeckView extends LinearLayout {
                                 int slot = engineSlot();
                                 decoded.setKeyLock(keyLock);
                                 pushFx(decoded);
-                                engine.seekSec(slot, Math.max(0, pos / 1000.0));
+                                // El motor tarda un poco en sonar (el búfer de
+                                // salida) y el MediaPlayer va retrasado respecto
+                                // a la posición que declara. Se arranca el motor
+                                // justo donde se está oyendo el reproductor y las
+                                // dos señales se cruzan, así el relevo no deja
+                                // ni un hueco ni un salto.
+                                double lat = engine.latencySec();
+                                double latMp = playerLatencySec();
+                                if (latMp < 0) latMp = PLAYER_LAT_FALLBACK;
+                                double start = Math.max(0, pos / 1000.0 - latMp + lat);
+                                engine.seekSec(slot, start);
                                 engineSynced = true;
                                 engine.setStep(slot, tempoMul);
-                                engine.setGain(slot, targetGain());
+                                engine.setGain(slot, 0f);
+                                engine.prime();
                                 engine.play(slot);
-                                try { player.pause(); } catch (Exception ignored) { }
                                 usingEngine = true;
+                                handoverPlayerToEngine(slot,
+                                        handoverDelayMs(lat, latMp),
+                                        handoverMs(lat, latMp));
                                 Log.d("NeuroMix", "deck " + id + " migrado a motor en "
-                                        + (pos / 1000.0) + " s");
+                                        + String.format("%.3f", start) + " s (motor "
+                                        + Math.round(lat * 1000) + " ms, player "
+                                        + Math.round(latMp * 1000) + " ms)");
                             }
                         }
                         if (decoded == null) {
@@ -440,6 +458,12 @@ final class DeckView extends LinearLayout {
     /** Intentos de apertura con el reproductor de Android antes de rendirse. */
     private static final int MAX_OPEN = 3;
     private int openTry;
+    /**
+     * Si el equipo no da la marca de tiempo del MediaPlayer, se supone que va
+     * unos 80 ms por detrás de la posición que declara. Es preferible un
+     * desfase pequeño a un salto hacia delante.
+     */
+    private static final double PLAYER_LAT_FALLBACK = 0.08;
 
     void load(Uri u) {
         Log.d("NeuroMix", "deck.load id=" + id);
@@ -458,6 +482,7 @@ final class DeckView extends LinearLayout {
         engineSynced = false;
         pcm = null;
         if (engine != null) engine.setPcm(engineSlot(), null);
+        if (engine != null) engine.prime();
         openTry = 0;
         openPlayer(u);
         startDecode(u);
@@ -701,6 +726,9 @@ final class DeckView extends LinearLayout {
                 break;
         }
         mixGain = (float) g;
+        // Durante el relevo mandan las dos curvas del cruce, no el fader: si no,
+        // un paso del Automix subiría el motor antes de que baje el reproductor.
+        if (handoverActive) return;
         float v = targetGain();
         if (engine != null) engine.setGain(engineSlot(), v);
         if (player == null) return;
@@ -785,26 +813,47 @@ final class DeckView extends LinearLayout {
                 + " src=" + (canUseEngine() ? "engine" : "player"));
         if (canUseEngine()) {
             int slot = engineSlot();
+            double lat = engine.latencySec();
+            boolean playerPlaying = false;
+            if (player != null) {
+                try {
+                    playerPlaying = player.isPlaying();
+                } catch (Exception ignored) {
+                }
+            }
+            double latMp = playerPlaying ? playerLatencySec() : -1;
+            if (latMp < 0) latMp = PLAYER_LAT_FALLBACK;
             if (!engineSynced) {
-                // Hereda la posición del MediaPlayer: si venía sonando por él, no salta.
+                // Hereda la posición que se está oyendo del MediaPlayer: si venía
+                // sonando por él, el motor entra justo donde iba, ni atrás ni
+                // adelante, y se cruzan las dos señales.
                 if (player != null && prepared) {
                     try {
-                        engine.seekSec(slot, Math.max(0, player.getCurrentPosition() / 1000.0));
+                        double posSec = Math.max(0, player.getCurrentPosition() / 1000.0);
+                        engine.seekSec(slot, Math.max(0, posSec - (playerPlaying ? latMp : 0) + lat));
                     } catch (Exception ignored) {
                     }
                 }
                 engineSynced = true;
             }
-            if (player != null) {
-                try {
-                    if (player.isPlaying()) player.pause();
-                } catch (Exception ignored) {
-                }
-            }
             usingEngine = true;
             engine.setStep(slot, tempoMul);
-            engine.setGain(slot, targetGain());
-            if (!engine.isPlaying(slot)) engine.play(slot);
+            engine.prime();
+            if (playerPlaying) {
+                // El reproductor ya suena: el motor entra desde cero y las dos
+                // señales se cruzan lo que tarda el motor en oírse.
+                engine.setGain(slot, 0f);
+                if (!engine.isPlaying(slot)) engine.play(slot);
+                Log.d("NeuroMix", "deck " + id + " relevo de player a motor (motor "
+                        + Math.round(lat * 1000) + " ms, player "
+                        + Math.round(latMp * 1000) + " ms)");
+                handoverPlayerToEngine(slot,
+                        handoverDelayMs(lat, latMp),
+                        handoverMs(lat, latMp));
+            } else {
+                engine.setGain(slot, targetGain());
+                if (!engine.isPlaying(slot)) engine.play(slot);
+            }
             pendingPlay = false;
             showPlaying(true);
             return;
@@ -828,6 +877,7 @@ final class DeckView extends LinearLayout {
                 }
                 player.start();
                 showPlaying(true);
+                if (engine != null) engine.prime();
             }
         } catch (Exception ignored) {
         }
@@ -836,7 +886,20 @@ final class DeckView extends LinearLayout {
     void pause() {
         Log.d("NeuroMix", "deck.pause id=" + id);
         pendingPlay = false;
+        if (handoverActive) {
+            // Se corta el cruce a medias: el reproductor se calla y el motor se
+            // queda con el nivel que le toque antes de pausarse.
+            handoverActive = false;
+            if (player != null) {
+                try {
+                    player.setVolume(0f, 0f);
+                    if (player.isPlaying()) player.pause();
+                } catch (Exception ignored) {
+                }
+            }
+        }
         if (usingEngine && engine != null) {
+            engine.setGain(engineSlot(), targetGain());
             engine.pause(engineSlot());
             showPlaying(false);
             return;
@@ -847,6 +910,96 @@ final class DeckView extends LinearLayout {
         } catch (Exception ignored) {
         }
         showPlaying(false);
+    }
+
+    /**
+     * Relevo del MediaPlayer al motor sin hueco: el motor arranca justo donde se
+     * está oyendo el reproductor y, en cuanto suena, se cruzan las dos
+     * ganancias. El reproductor tarda su propia latencia en apagarse, así que
+     * su fundido se retrasa para que coincida con el del motor: nunca hay un
+     * momento en el que no suene ninguno de los dos.
+     */
+    private void handoverPlayerToEngine(final int slot, int delayMs, int ms) {
+        final MediaPlayer mp = player;
+        if (mp == null) return;
+        handoverActive = true;
+        final int steps = Math.max(4, Math.max(ms, 60) / 10);
+        final long stepMs = Math.max(1, Math.max(ms, 60) / steps);
+        for (int i = 1; i <= steps; i++) {
+            final double t = (double) i / steps;
+            host.handler().postDelayed(new Runnable() {
+                public void run() {
+                    if (player != mp) return;
+                    // Mismo nivel de referencia para las dos copias: el fader no
+                    // se mueve, solo se reparte entre reproductor y motor.
+                    float base = targetGain();
+                    float pv = (float) Math.cos(t * Math.PI / 2) * base;
+                    try {
+                        mp.setVolume(pv, pv);
+                    } catch (Exception ignored) {
+                    }
+                    if (engine != null) {
+                        engine.setGain(slot, (float) Math.sin(t * Math.PI / 2) * base);
+                    }
+                }
+            }, delayMs + stepMs * i);
+        }
+        host.handler().postDelayed(new Runnable() {
+            public void run() {
+                handoverActive = false;
+                if (player == mp) {
+                    try {
+                        if (mp.isPlaying()) mp.pause();
+                        float v = targetGain();
+                        mp.setVolume(v, v);
+                    } catch (Exception ignored) {
+                    }
+                }
+                if (engine != null) engine.setGain(slot, targetGain());
+            }
+        }, delayMs + stepMs * (steps + 1));
+    }
+
+    /**
+     * Tiempo del cruce: lo que tarda el motor en sonar, con un mínimo audible.
+     */
+    private static int handoverMs(double engineLat, double playerLat) {
+        int ms = (int) Math.round(Math.max(engineLat * 1000.0, 60.0));
+        return Math.max(40, Math.min(300, ms));
+    }
+
+    /** Espera antes del cruce: lo que el reproductor va por detrás del motor. */
+    private static int handoverDelayMs(double engineLat, double playerLat) {
+        int ms = (int) Math.round((playerLat - engineLat) * 1000.0);
+        return Math.max(0, Math.min(400, ms));
+    }
+
+    /**
+     * Latencia del MediaPlayer: diferencia entre la posición que declara y la
+     * que de verdad se está oyendo, según su marca de tiempo. Devuelve -1 si el
+     * equipo no la da.
+     */
+    private double playerLatencySec() {
+        MediaPlayer mp = player;
+        if (mp == null) return -1;
+        try {
+            MediaTimestamp ts = mp.getTimestamp();
+            if (ts == null || ts.equals(MediaTimestamp.TIMESTAMP_UNKNOWN)) return -1;
+            long anchorUs = ts.getAnchorMediaTimeUs();
+            long anchorNs = ts.getAnchorSystemNanoTime();
+            if (anchorUs <= 0 || anchorNs <= 0) return -1;
+            double clock = ts.getMediaClockRate();
+            if (clock <= 0 || clock > 4) clock = 1.0;
+            double audibleSec = anchorUs / 1e6 + (System.nanoTime() - anchorNs) / 1e9 * clock;
+            double declared = mp.getCurrentPosition() / 1000.0;
+            double lat = declared - audibleSec;
+            // Solo se hace caso a valores razonables: si el equipo da una marca
+            // rara, mejor el valor por defecto que un salto de medio segundo.
+            if (lat < -0.05 || lat > 0.35) return -1;
+            return Math.max(0, lat);
+        } catch (Exception e) {
+            return -1;
+        }
     }
 
     void setTempoPercent(int pct) {
@@ -1112,6 +1265,7 @@ final class DeckView extends LinearLayout {
         prepared = false;
         pendingPlay = false;
         pendingSeek = -1;
+        handoverActive = false;
         usingEngine = false;
         engineSynced = false;
         pcm = null;

@@ -133,6 +133,7 @@ hot cues múltiples (4–8 por deck), beat jump y quantize.
 | BUG-17 (48 kHz a 44,1 kHz) | **verificado**: velocidad 1,00000, correlación 0,995–0,997 |
 | BUG-16 (reintento de carga) | **verificado** (1.5): varias pistas seguidas cargan y suenan |
 | Fase 3 (EQ, filtro, reverb) | **verificado de oído** (1.6): BASS con cuerpo, EQ y cola de reverb; los tres juntos limpios |
+| BUG-23 (corte al relevar MediaPlayer → motor) | **pendiente de oído**: cruce de ganancias con las dos latencias medidas, en el APK de la 1.6 |
 | Fase 4 | no existe todavía |
 
 Sin ADB, todo lo que no sea medible por archivo (crujidos, latencia, respuesta

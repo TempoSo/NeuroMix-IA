@@ -2,6 +2,7 @@ package com.neuromix.ai;
 
 import android.media.AudioAttributes;
 import android.media.AudioFormat;
+import android.media.AudioTimestamp;
 import android.media.AudioTrack;
 import android.os.Handler;
 import android.os.Looper;
@@ -52,6 +53,14 @@ final class MixEngine {
     private Thread thread;
     private volatile boolean running;
     private boolean available;
+    /**
+     * Retardo entre escribir una muestra y oírla (búfer de salida del AudioTrack
+     * más lo que tarde el equipo). Sirve para cuadrar el paso de MediaPlayer al
+     * motor sin que se note un hueco.
+     */
+    private volatile double latencySec = 0.06;
+    /** Hasta cuándo se mantiene el AudioTrack lleno de silencio (ms). */
+    private volatile long warmUntil;
 
     MixEngine(Listener listener) {
         this.listener = listener;
@@ -77,6 +86,7 @@ final class MixEngine {
                     .build();
             available = track != null && track.getState() == AudioTrack.STATE_INITIALIZED;
             if (available) {
+                latencySec = bufferLatency();
                 track.play();
                 running = true;
                 thread = new Thread(new Runnable() {
@@ -92,6 +102,46 @@ final class MixEngine {
 
     boolean available() {
         return available;
+    }
+
+    /** Retardo de salida estimado en segundos (lo que tarda en oírse lo escrito). */
+    double latencySec() {
+        return latencySec;
+    }
+
+    /**
+     * Mantiene el AudioTrack lleno de silencio un rato. Se llama al cargar o
+     * arrancar por el MediaPlayer: así, cuando el motor toma el relevo, ya hay
+     * búfer lleno y no se oye el hueco del arranque en frío.
+     */
+    void prime() {
+        warmUntil = System.currentTimeMillis() + 60000;
+    }
+
+    /** Retardo por tamaño de búfer, si el equipo no da la marca de tiempo. */
+    private double bufferLatency() {
+        try {
+            int frames = track.getBufferSizeInFrames();
+            if (frames > 0) return Math.max(0.02, (double) frames / RATE);
+        } catch (Exception ignored) {
+        }
+        return 0.06;
+    }
+
+    /** Recalcula el retardo real con la marca de tiempo de presentación. */
+    private void refreshLatency() {
+        try {
+            AudioTimestamp ts = new AudioTimestamp();
+            if (track != null && track.getTimestamp(ts) && ts.nanoTime > 0) {
+                double l = (System.nanoTime() - ts.nanoTime) / 1e9;
+                if (l > 0.004 && l < 0.30) {
+                    latencySec = l;
+                    return;
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        latencySec = bufferLatency();
     }
 
     // ------------------------------------------------------------------ decks
@@ -198,6 +248,7 @@ final class MixEngine {
         float[] mix = new float[BLOCK * 2];
         short[] out = new short[BLOCK * 2];
         AudioTrack t = track;
+        int blocks = 0;
         while (running) {
             Arrays.fill(mix, 0f);
             boolean audible = false;
@@ -224,9 +275,9 @@ final class MixEngine {
                     });
                 }
             }
-            if (!audible) {
-                // Nada suena: no gastamos audio ni llenamos el log. El
-                // AudioTrack queda en silencio por sí solo hasta el próximo play.
+            if (!audible && System.currentTimeMillis() >= warmUntil) {
+                // Nada suena y nadie espera relevo: no gastamos audio ni
+                // llenamos el log. El AudioTrack queda callado por sí solo.
                 try {
                     Thread.sleep(8);
                 } catch (InterruptedException ignored) {
@@ -240,6 +291,8 @@ final class MixEngine {
                 Log.w(TAG, "fallo escribiendo audio: " + e);
                 break;
             }
+            // Cada ~0,75 s se refresca el retardo real de la salida.
+            if (++blocks % 64 == 0) refreshLatency();
         }
     }
 }

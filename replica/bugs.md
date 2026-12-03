@@ -565,4 +565,30 @@ Pairs of numbers (medidos con el mismo test):
   `deck A migrado a motor en 4.819 s`; la pista siguió avanzando después del
   cambio (`-02:24` en el deck) con el stream activo, sin silencio ni salto.
 
+## BUG-23 - Corte de ~0,1 s al pasar del MediaPlayer al motor
+
+- **Síntoma:** se oye un corte seco de unas décimas al relevar el MediaPlayer
+  por el motor propio. Dos casos: (1) play durante la decodificación, ~2 s
+  antes de que acabe, justo cuando termina; (2) en mitad de una transición
+  (Automix o botón TRANSICIÓN), sobre los ~6 s, aunque los BPM ya estén
+  calculados. En altavoces grandes se nota más.
+- **Causa:** al migrar se hacía `engine.play(slot)` y `player.pause()` a la vez.
+  El motor escribe su primer bloque con la ganancia a cero y el sonido no sale
+  del `AudioTrack` hasta pasado el búfer de salida (~60–100 ms), así que en
+  medio quedaba silencio: eso era el corte. En la transición el corte aparecía
+  a los ~6 s porque es cuando acaba de decodificar la pista entrante que se
+  había empezado a cargar al arrancar la transición; iba sonando por el
+  `MediaPlayer` y ahí migraba.
+- **Arreglo:** el relevo ahora es un cruce de ganancias, no un corte:
+  `handoverPlayerToEngine()` baja el `MediaPlayer` y sube el motor con curvas
+  seno/coseno en el mismo instante, y la posición de arranque del motor se
+  corrige con las dos latencias (la del motor, medida con
+  `AudioTrack.getTimestamp`, y la del `MediaPlayer`, estimada con
+  `MediaPlayer.getTimestamp` y 80 ms por defecto si el equipo no la da), así
+  que arranca donde se está oyendo, ni un pelo antes ni un pelo después. El
+  fundido del reproductor se retrasa lo que su propia latencia para que los dos
+  fundidos coincidan. La migración se anuncia en el registro con las dos
+  latencias: `deck A migrado a motor en 4.819 s (motor 58 ms, player 132 ms)`.
+- **Estado:** implementado; **pendiente de verificar de oído** en el móvil.
+
 
