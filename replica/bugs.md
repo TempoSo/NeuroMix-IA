@@ -487,9 +487,11 @@ Pairs of numbers (medidos con el mismo test):
   de sistema se quedan solo para el camino del `MediaPlayer`.
   Extra: el Automix resetea EQ/filtro/reverb al empezar y al acabar cada
   transición; antes se quedaban puestos en el deck recargado.
-- **Estado:** **arreglado, sin verificar de oído**. La suite mide la respuesta
-  (`FxChainTest`, 27 casos) y la cadena neutra es identidad bit a bit, pero si
-  cruje al mover el mando solo se sabe con el móvil y una pista sonando.
+- **Estado:** **arreglado y verificado de oído en la 1.6**. `FxChainTest` (30
+  casos) mide la cadena y la identidad; en el móvil, con logcat y grabaciones,
+  se confirmó que BASS, EQ y REVERB entran de verdad y no distorsionan. En la
+  1.6 se ajustó el BASS (pico +10 dB en 150 Hz, porque el estante a 120 Hz no
+  se oía en el altavoz) y la cola del reverb (1,4 s al apagar).
 
 ## BUG-19 - La app suena 3,0 dB por debajo del original (no es un bug)
 
@@ -508,5 +510,53 @@ Pairs of numbers (medidos con el mismo test):
   entonces si seria otra cosa.
 - **Estado:** no es un bug, es la curva. Se cambia con Ajustes → Crossfader
   (Lineal da 0 dB en el centro, a costa del bache al mezclar).
+
+## BUG-20 - Crash con pistas largas que no van a 44,1 kHz (OutOfMemoryError)
+
+- **Sintoma:** `FATAL EXCEPTION` en el hilo `nmx-decode-A` al cargar un WAV de
+  3 minutos a 48 kHz: `java.lang.OutOfMemoryError: Failed to allocate a
+  152813584 byte allocation` en `Resample.push` (`Resample.java:126`).
+- **Causa:** en `Resample.emit`, si la ventana del sinc colgaba por la izquierda
+  (`i0 < 0`, lo que pasa al principio del archivo) con `drain == false`, se
+  hacía `break` sin consumir nada. Como `pos` no avanzaba, `compact()` tampoco
+  liberaba y `buf` se quedaba con **la pista entera**: 180 s × 48 kHz × 2 canales
+  en float = ~138 MB, más la copia al crecer. Cualquier pista a 48 kHz (todo lo
+  que sale de un vídeo) revienta en cuanto pasa de un minuto. Pasaba inadvertido
+  porque las pistas de prueba eran cortas y los MP3 a 44,1 kHz van por el camino
+  `bypass`.
+- **Arreglo:** en el arranque la ventana se trata como ceros (igual que al
+  drenar el final) en vez de cortar, y `push` parte la entrada en trozos de
+  4096 frames, así que un decodificador que entregue el archivo entero de una
+  vez tampoco infla el búfer. Medido en JVM con 20 s a 48 kHz: el búfer pasa a
+  ~24 000 floats en vez de 25 millones. `ResampleTest` tiene un caso nuevo
+  ("búfer acotado con pista larga a 48 kHz") y la duración de salida no cambia
+  (7 938 030 frames antes y después).
+- **Estado:** arreglado en la 1.6, verificado en JVM y con el APK en el móvil
+  (suite 17 casos). Falta reproducir el caso exacto en el móvil con el WAV de
+  3 min; en esta campaña el WAV de prueba se cargó en el build anterior.
+
+## BUG-21 - El panel REC decía "INICIAR REC" con la grabación en marcha
+
+- **Sintoma:** se pulsaba INICIAR REC, el servicio grababa de verdad, pero el
+  panel seguía en INICIAR REC ("Detenido") y no había forma de parar desde ahí.
+- **Causa:** el refresco del panel solo se ejecutaba `if (recording)`, y el
+  booleano se sincronizaba después del guard de `recStartBtn`. Si el servicio
+  arrancaba después de dibujar la vista, el estado nunca se enteraba.
+- **Arreglo:** `syncRecState()` se llama en cada tick **antes** del guard, y
+  `refreshRecUi()` lo llama antes de tocar el botón. `stopRec()` manda
+  `ACTION_STOP` también cuando el servicio está activo aunque `recording` esté
+  a false.
+- **Estado:** arreglado y usado en las pruebas de la 1.6 (se pudo parar la
+  grabación y el WAV quedó con la cabecera correcta).
+
+## BUG-22 - Play durante la decodificación sonaba con el camino del MediaPlayer
+
+- **Sintoma:** si se pulsaba play antes de que terminara de decodificar, la
+  pista sonaba pero el FX de la cadena propia no estaba aplicado (iba por los
+  `AudioEffect` del sistema). Al acabar la decodificación no se corregía.
+- **Arreglo:** `DeckView.startDecode` pasa posición, key lock, FX, tempo y
+  ganancia al motor cuando termina el decode si el deck ya estaba sonando por
+  el `MediaPlayer`, y lo pausa. Log esperado: `deck <id> migrado a motor en X s`.
+- **Estado:** arreglado en la 1.6; pendiente de ver con una pista sin caché.
 
 

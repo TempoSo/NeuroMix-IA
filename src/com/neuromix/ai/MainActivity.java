@@ -2649,6 +2649,12 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
 
         i.setType("audio/*");
 
+        // WAV, FLAC, AIFF y OGG aparte: algunos gestores no los meten dentro
+        // de "audio/*" y el deck tambien los decodifica.
+        i.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"audio/*", "audio/wav",
+                "audio/x-wav", "audio/flac", "audio/x-flac", "audio/aiff",
+                "audio/x-aiff", "audio/ogg"});
+
         i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
 
         i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
@@ -3126,6 +3132,12 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
 
     private void toggleRec() {
 
+        // El estado de verdad esta en el servicio: si la Activity se recreo
+        // (paso por el dialogo de captura, giro, o el sistema la recupero),
+        // el campo local se quedo atras y el boton decia INICIAR con el WAV
+        // ya grabando. Se sincroniza antes de decidir.
+        syncRecState();
+
         if (recording) {
 
             stopRec();
@@ -3208,7 +3220,9 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
 
     private void stopRec() {
 
-        if (mixdownActive) {
+        // Aunque mixdownActive se perdiera al recrear la Activity, si el
+        // servicio sigue capturando hay que mandarle el STOP igual.
+        if (mixdownActive || RecService.running) {
 
             Intent service = new Intent(this, RecService.class);
 
@@ -3232,7 +3246,40 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
 
 
 
+    /** El servicio es la fuente de verdad del WAV en curso. */
+    private void syncRecState() {
+
+        if (RecService.running) {
+
+            if (!recording || !mixdownActive) {
+
+                recording = true;
+
+                mixdownActive = true;
+
+                recStartedAt = RecService.startedAt > 0
+
+                        ? RecService.startedAt : System.currentTimeMillis();
+
+            }
+
+        } else if (mixdownActive) {
+
+            // El servicio cerro el WAV por su cuenta (fin de proyeccion).
+
+            mixdownActive = false;
+
+            recording = false;
+
+        }
+
+    }
+
+
+
     private void refreshRecUi() {
+
+        syncRecState();
 
         if (recStartBtn == null) return;
 
@@ -5124,6 +5171,11 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
 
             }
 
+            // El servicio puede arrancar un instante despues de dibujar el
+            // panel: sin este sondeo el boton se quedaba en INICIAR REC con la
+            // grabacion ya en marcha.
+            syncRecState();
+
             if (recording) refreshRecUi();
 
             handler.postDelayed(this, 120); // 8.3 fps para reducir CPU
@@ -5173,6 +5225,12 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
         i.addCategory(Intent.CATEGORY_OPENABLE);
 
         i.setType("audio/*");
+
+        // WAV, FLAC, AIFF y OGG aparte: algunos gestores no los meten dentro
+        // de "audio/*" y el deck tambien los decodifica.
+        i.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"audio/*", "audio/wav",
+                "audio/x-wav", "audio/flac", "audio/x-flac", "audio/aiff",
+                "audio/x-aiff", "audio/ogg"});
 
         i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
 

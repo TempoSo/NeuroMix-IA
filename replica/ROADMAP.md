@@ -42,7 +42,7 @@ después, en la 1.5. Ya está corregido en `build-log.md`.
 | **2.1** | Calidad del estirado: ventana larga y protección de ataques | **hecho** (1.2.1) | medida espectral + kit de escucha |
 | **2.2** | Rizado a la frecuencia de hop: solape del 75 % | **hecho** (1.2.2) | medida en música real |
 | **2.3** | Vocoder de fase como sustituto del WSOLA | **cerrado, no se porta** | kit 01–05 + 1–1,6 dB peor de media |
-| **3** | **Biquads propios: EQ de 3 bandas, filtro y reverb** | **hecho** (1.5, sin verificar de oído) | `FxChainTest` 27 casos |
+| **3** | **Biquads propios: EQ de 3 bandas, filtro y reverb** | **hecho** (1.5, verificado de oído en la 1.6) | `FxChainTest` 30 casos |
 | **4** | **Reloj de beats único: loops y cues por muestra** | **PENDIENTE** | — |
 
 Fase 2.3 cerrada con la escucha del usuario delante: a 0,8× WSOLA y vocoder casi
@@ -54,7 +54,7 @@ referencia, fuera de la app.
 
 ## 3. Lo que duele ahora, por orden
 
-### 1. Fase 3 — biquads (hecha en la 1.5, pendiente de oído)
+### 1. Fase 3 — biquads (hecha en la 1.5, ajustada y verificada en la 1.6)
 
 **Por qué hacía falta:** el motor propio viene **encendido por defecto** desde la
 1.1, y el EQ, el filtro y el reverb estaban enganchados a la sesión del
@@ -68,11 +68,14 @@ Qué se escribió:
   LP/HP de 12 dB/oct con Q), estado por canal y guarda de estabilidad (si los
   coeficientes se salen del círculo unidad, vuelve a identidad).
 - `DeckFx`: EQ de 3 bandas (estante 120 Hz, campana 1 kHz, estante 8 kHz),
-  botón `BASS` (estante +8 dB en 100 Hz), preset del botón `EQ` (clásico
-  +4/−3/+4 y isolator +6/−6/+6), filtro LP con barrido 18 kHz → 180 Hz y Q
-  según la resonancia de Ajustes, y reverb.
+  botón `BASS` (pico +10 dB en 150 Hz con Q 0,75 **más** estante +6 dB en
+  80 Hz), preset del botón `EQ` (clásico +4/−3/+4 y isolator +6/−6/+6), filtro
+  LP con barrido 18 kHz → 180 Hz y Q según la resonancia de Ajustes, y reverb.
+  El BASS nació como estante a 100–120 Hz y no se oía en el altavoz del móvil,
+  que no baja de ~200 Hz: de ahí el pico a 150 Hz.
 - `SchroederReverb`: 4 combs (29,7 / 37,1 / 41,1 / 43,7 ms) + 2 allpass
-  (5,0 / 1,7 ms), mezcla 30 % y rampa de 30 ms para no chasquear.
+  (5,0 / 1,7 ms), feedback 0,80 y mezcla 42 %. Al apagar no corta: deja
+  recircular la cola 1,4 s con feedback 0,93 y desvanece la mezcla hasta cero.
 - Todo va dentro de `PcmTrack.render`: se genera a un búfer crudo, se procesa
   con FX y después se aplica la ganancia del deck. A EQ plano y sin filtro ni
   reverb la cadena es **identidad exacta** (bit a bit).
@@ -84,11 +87,22 @@ Qué se escribió:
 
 Qué lo prueba la suite: `FxChainTest` mide la respuesta con senos (cada banda
 en su frecuencia, filtro cerrado, preset, BASS), comprueba la identidad exacta
-a cadena neutra, la cola del reverb, que `reset()` la limpia y que con
-parámetros extremos todo sigue finito y acotado.
+a cadena neutra, que la cola del reverb sigue sonando a 0,5 s y se cierra sola
+a 1,4 s, que `reset()` la limpia y que con parámetros extremos todo sigue
+finito y acotado.
 
-Límite honesto: sin ADB no puedo oír si cruje al mover el mando. La verificación
-de oído (tres botones con una pista sonando) la tiene que hacer el usuario.
+Verificado en el móvil (1.5 → 1.6) con ADB, logcat y grabaciones del usuario:
+
+- Traza `NeuroMixFx` con FX neutro: `in == out == post`, la cadena no toca la
+  señal. BASS medido +5/−6 dB de RMS real, EQ +2/−3 dB, reverb 0,4–0,8 dB por
+  encima de la señal seca.
+- Escucha del usuario con cascos y altavoz, en 1.6: **BASS con cuerpo claro**
+  (pico a 150 Hz), **EQ aclara** y **REVERB deja cola** que ya no corta de
+  golpe. Los tres juntos suenan limpios, sin distorsión ni underruns.
+- Cola del reverb medida en JVM tras apagar: −25 dB a 100 ms, −38 dB a 500 ms,
+  −48 dB a 900 ms y silencio a 1,4 s.
+- BUG-20 (OOM con pistas largas a 48 kHz) encontrado en esta campaña de
+  pruebas y arreglado: ver `bugs.md`.
 
 ### 2. Fase 4 — reloj de beats, loops y cues
 
@@ -116,7 +130,7 @@ hot cues múltiples (4–8 por deck), beat jump y quantize.
 | Mezcla, tempo, key lock, grabación | **verificado** con grabaciones del usuario |
 | BUG-17 (48 kHz a 44,1 kHz) | **verificado**: velocidad 1,00000, correlación 0,995–0,997 |
 | BUG-16 (reintento de carga) | **verificado** (1.5): varias pistas seguidas cargan y suenan |
-| Fase 3 (EQ, filtro, reverb) | **sin verificar de oído**: los tres botones con una pista sonando |
+| Fase 3 (EQ, filtro, reverb) | **verificado de oído** (1.6): BASS con cuerpo, EQ y cola de reverb; los tres juntos limpios |
 | Fase 4 | no existe todavía |
 
 Sin ADB, todo lo que no sea medible por archivo (crujidos, latencia, respuesta

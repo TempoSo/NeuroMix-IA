@@ -383,6 +383,37 @@ final class DeckView extends LinearLayout {
                         if (engine != null) engine.setPcm(engineSlot(), decoded);
                         Log.d("NeuroMix", "decode " + id + " ok=" + (decoded != null)
                                 + (decoded == null ? "" : " sec=" + (int) decoded.durationSec()));
+                        // Si se le dio play antes de terminar de decodificar, el
+                        // audio salio por el MediaPlayer y ahi el FX va por los
+                        // AudioEffect del sistema. Al quedar listo el motor se
+                        // pasa la posicion y se sigue por el, para que el FX
+                        // sea el mismo que el de la cadena propia.
+                        if (decoded != null && ownEngine && engine.available()
+                                && !usingEngine && player != null && prepared) {
+                            boolean playing;
+                            int pos;
+                            try {
+                                playing = player.isPlaying();
+                                pos = player.getCurrentPosition();
+                            } catch (Exception e) {
+                                playing = false;
+                                pos = 0;
+                            }
+                            if (playing) {
+                                int slot = engineSlot();
+                                decoded.setKeyLock(keyLock);
+                                pushFx(decoded);
+                                engine.seekSec(slot, Math.max(0, pos / 1000.0));
+                                engineSynced = true;
+                                engine.setStep(slot, tempoMul);
+                                engine.setGain(slot, targetGain());
+                                engine.play(slot);
+                                try { player.pause(); } catch (Exception ignored) { }
+                                usingEngine = true;
+                                Log.d("NeuroMix", "deck " + id + " migrado a motor en "
+                                        + (pos / 1000.0) + " s");
+                            }
+                        }
                         if (decoded == null) {
                             host.status(name + ": motor propio no disponible, suena con Android.");
                         } else {

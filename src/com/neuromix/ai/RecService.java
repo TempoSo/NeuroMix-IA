@@ -205,6 +205,7 @@ public final class RecService extends Service {
 
     private void writeLoop() {
         short[] buffer = new short[8192];
+        long lastHeader = System.currentTimeMillis();
         try {
             while (capturing) {
                 int read = record.read(buffer, 0, buffer.length);
@@ -214,10 +215,27 @@ public final class RecService extends Service {
                 bytes.asShortBuffer().put(buffer, 0, read);
                 file.write(bytes.array());
                 totalBytes += read * 2L;
+                // Cabecera al dia cada 2 s: si el sistema mata el proceso (o
+                // se cae la captura) el WAV sigue siendo reproducible hasta
+                // el ultimo refresco, en vez de quedar con tamano 0.
+                long now = System.currentTimeMillis();
+                if (now - lastHeader >= 2000) {
+                    refreshHeader();
+                    lastHeader = now;
+                }
             }
         } catch (Exception ignored) {
         } finally {
             patchHeader();
+        }
+    }
+
+    /** Reescribe los tamanos del WAV sin cerrar el archivo. */
+    private void refreshHeader() {
+        if (file == null || headerPatched) return;
+        try {
+            writeHeader(totalBytes);
+        } catch (IOException ignored) {
         }
     }
 

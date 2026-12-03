@@ -28,14 +28,22 @@ final class DeckFx {
     private static final double LOW_HZ = 120;
     private static final double MID_HZ = 1000;
     private static final double HIGH_HZ = 8000;
-    /** El boton BASS: estante de graves en 100 Hz. */
-    private static final double BASS_HZ = 100;
-    private static final double BASS_DB = 8;
+    /**
+     * El boton BASS. Un estante a 120 Hz no se oye en el altavoz del movil,
+     * que no baja de ~200 Hz. Por eso el empuje principal va en un pico ancho
+     * a 150 Hz (+10 dB, lo que suena a "mas graves" incluso en un altavoz
+     * pequeno) y se suma un estante en 80 Hz para los sistemas con subgrave.
+     */
+    private static final double BASS_HZ = 150;
+    private static final double BASS_DB = 10;
+    private static final double BASS_Q = 0.75;
+    private static final double BASS_SUB_HZ = 80;
+    private static final double BASS_SUB_DB = 6;
     /** El boton EQ: curva suave encima del EQ manual. */
     private static final double[] PRESET_CLASSIC = {4, -3, 4};
     private static final double[] PRESET_ISOLATOR = {6, -6, 6};
-    /** El boton REVERB. */
-    private static final float REVERB_MIX = 0.30f;
+    /** El boton REVERB: mas presencia que el 30 % inicial, que apenas se oia. */
+    private static final float REVERB_MIX = 0.42f;
     /** Extremos del barrido del filtro, en Hz. */
     private static final double FILTER_OPEN = 18000;
     private static final double FILTER_CLOSED = 180;
@@ -45,6 +53,9 @@ final class DeckFx {
     private final Biquad low = new Biquad();
     private final Biquad mid = new Biquad();
     private final Biquad high = new Biquad();
+    /** Empuje del boton BASS: pico audible en altavoz + subgrave para equipo. */
+    private final Biquad bassPeak = new Biquad();
+    private final Biquad bassSub = new Biquad();
     private final Biquad filter = new Biquad();
     private final SchroederReverb reverb;
 
@@ -63,6 +74,15 @@ final class DeckFx {
     private int applied;
     /** Ultima mezcla de reverb pedida, para no recalcular en cada bloque. */
     private boolean appliedReverb;
+
+    /**
+     * Diagnostico de niveles por banda en logcat (tag NeuroMixFx). Se dejo en
+     * false tras medir el FX en el movil: activarlo escribe una linea por
+     * segundo y no debe viajar en el build de release.
+     */
+    private static final boolean TRACE = false;
+    private double trIn, trLow, trMid, trHigh, trOut, trPost;
+    private int trN;
 
     DeckFx(int rate) {
         this.rate = rate;
@@ -136,6 +156,8 @@ final class DeckFx {
         low.reset();
         mid.reset();
         high.reset();
+        bassPeak.reset();
+        bassSub.reset();
         filter.reset();
         reverb.reset();
         appliedReverb = false;
@@ -148,18 +170,58 @@ final class DeckFx {
         update();
         for (int i = 0; i < frames; i++) {
             int k = i * 2;
-            float l = low.left(buf[k]);
+            float inL = buf[k];
+            float inR = buf[k + 1];
+            float l = low.left(inL);
+            float lLow = l;
             l = mid.left(l);
+            float lMid = l;
             l = high.left(l);
+            float lHigh = l;
+            l = bassPeak.left(l);
+            l = bassSub.left(l);
             l = filter.left(l);
-            float r = low.right(buf[k + 1]);
+            float r = low.right(inR);
+            float rLow = r;
             r = mid.right(r);
+            float rMid = r;
             r = high.right(r);
+            float rHigh = r;
+            r = bassPeak.right(r);
+            r = bassSub.right(r);
             r = filter.right(r);
             buf[k] = l;
             buf[k + 1] = r;
+            if (TRACE) {
+                trIn += (double) inL * inL + (double) inR * inR;
+                trLow += (double) lLow * lLow + (double) rLow * rLow;
+                trMid += (double) lMid * lMid + (double) rMid * rMid;
+                trHigh += (double) lHigh * lHigh + (double) rHigh * rHigh;
+                trOut += (double) l * l + (double) r * r;
+            }
         }
         reverb.process(buf, frames);
+        if (TRACE) {
+            for (int i = 0; i < frames * 2; i++) {
+                trPost += (double) buf[i] * buf[i];
+            }
+            trN += frames;
+            if (trN >= rate) {
+                double in = Math.sqrt(trIn / (trN * 2)) + 1e-12;
+                double out = Math.sqrt(trOut / (trN * 2)) + 1e-12;
+                double post = Math.sqrt(trPost / (trN * 2)) + 1e-12;
+                android.util.Log.d("NeuroMixFx", String.format(java.util.Locale.US,
+                        "h=%x in=%.1fdB out=%.1fdB post=%.1fdB low=%.1fdB mid=%.1fdB high=%.1fdB bass=%b eq=%b rv=%b lowDb=%d midDb=%d highDb=%d",
+                        System.identityHashCode(this), 20 * Math.log10(in), 20 * Math.log10(out),
+                        20 * Math.log10(post),
+                        20 * Math.log10(Math.sqrt(trLow / (trN * 2)) + 1e-12),
+                        20 * Math.log10(Math.sqrt(trMid / (trN * 2)) + 1e-12),
+                        20 * Math.log10(Math.sqrt(trHigh / (trN * 2)) + 1e-12),
+                        bassOn, eqPresetOn, reverbOn, lowDb, midDb, highDb));
+                trIn = trLow = trMid = trHigh = trOut = trPost = 0;
+                trN = 0;
+            }
+        }
     }
 
     private void update() {
@@ -176,7 +238,13 @@ final class DeckFx {
             m += preset[1];
             h += preset[2];
         }
-        if (bassOn) l += BASS_DB;
+        if (bassOn) {
+            bassPeak.peaking(rate, BASS_HZ, BASS_DB, BASS_Q);
+            bassSub.lowShelf(rate, BASS_SUB_HZ, BASS_SUB_DB, 0.7);
+        } else {
+            bassPeak.identity();
+            bassSub.identity();
+        }
 
         low.lowShelf(rate, LOW_HZ, clampDb(l), 0.7);
         mid.peaking(rate, MID_HZ, clampDb(m), 0.9);

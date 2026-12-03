@@ -146,9 +146,17 @@ public final class FxChainTest {
         check("filtro a mitad atenúa 5 kHz", atMid < -3.0 && atMid > -20.0, "ganancia " + atMid);
 
         // -------------------------------------------------------- botón BASS
+        // El empuje tiene que notarse en el altavoz del movil (~200 Hz), no
+        // solo en subgrave, que es lo que no se oia antes.
         DeckFx bass = new DeckFx(RATE);
         bass.setBass(true);
-        near("BASS +8 dB a 30 Hz", gainDb(bass, 30, 0, -1), 8.0, 0.8);
+        double atPeak = gainDb(bass, 150, 0, -1);
+        check("BASS empuja 150 Hz (audible en altavoz)", atPeak > 9.0 && atPeak < 14.0,
+                "ganancia " + atPeak);
+        DeckFx bassSub = new DeckFx(RATE);
+        bassSub.setBass(true);
+        double sub = gainDb(bassSub, 30, 0, -1);
+        check("BASS tambien empuja el subgrave", sub > 4.5, "ganancia " + sub);
         DeckFx bass2 = new DeckFx(RATE);
         bass2.setBass(true);
         near("BASS no toca 4 kHz", gainDb(bass2, 4000, 0, -1), 0.0, 0.4);
@@ -175,6 +183,17 @@ public final class FxChainTest {
         double tailRms = rms(after, 2205, 4410);
         check("reverb deja cola", tailRms > 1e-4, "cola " + tailRms);
         check("reverb no se dispara", finite(after), null);
+
+        // La cola no puede morir al instante: al apagar tiene que seguir
+        // sonando por lo menos medio segundo y cerrarse luego sin chasquido.
+        rv.setReverb(false);
+        float[] offTail = run(rv, new float[66150 * 2]); // 1,5 s
+        double early = rms(offTail, 4410, 4410);   // 0,1-0,2 s
+        double half = rms(offTail, 22050, 8820);   // 0,5-0,7 s
+        double done = rms(offTail, 61740, 4410);   // 1,4-1,5 s
+        check("cola de reverb sigue sonando a 0,5 s", half > early * 0.05 && half > 1e-5,
+                "inicio " + early + " medio " + half);
+        check("cola de reverb se cierra sola a 1,4 s", done < half * 0.2, "final " + done);
 
         // Apagarlo devuelve identidad exacta y reset() limpia la cola.
         rv.setReverb(false);

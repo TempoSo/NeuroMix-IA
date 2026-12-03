@@ -44,6 +44,7 @@ public final class ResampleTest {
         // Continua y canales independientes.
         dcGain();
         stereoIndependent();
+        boundedBuffer();
 
         System.out.println("ResampleTest: " + passed + " casos OK, "
                 + failures.size() + " fallos");
@@ -175,5 +176,32 @@ public final class ResampleTest {
         double dr = 10 * Math.log10(sr / Math.max(1, b[1] - b[0]) + 1e-24);
         check("izquierda suena", dl > -13, "nivel " + dl);
         check("derecha queda en silencio", dr < -80, "nivel " + dr);
+    }
+
+    /**
+     * Una pista larga a 48 kHz no puede acumularse en memoria: el bufer tiene
+     * que quedarse en miles de muestras aunque se le entregue todo de golpe.
+     * Sin esto, un WAV de 3 minutos se comia la pista entera y reventaba con
+     * OutOfMemoryError (visto en el movil con nmx-test.wav).
+     */
+    private static void boundedBuffer() throws Exception {
+        short[] in = tone(48000, 440, 20.0);
+        Resample rs = new Resample(48000);
+        DataOutputStream out = new DataOutputStream(new java.io.OutputStream() {
+            @Override
+            public void write(int b) {
+            }
+
+            @Override
+            public void write(byte[] b, int off, int len) {
+            }
+        });
+        rs.push(in, in.length / 2, out);
+        rs.finish(out);
+        java.lang.reflect.Field f = Resample.class.getDeclaredField("buf");
+        f.setAccessible(true);
+        int floats = ((float[]) f.get(rs)).length;
+        check("bufer acotado con pista larga a 48 kHz", floats < (1 << 20),
+                floats + " floats");
     }
 }

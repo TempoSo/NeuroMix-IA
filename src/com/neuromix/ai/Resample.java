@@ -103,16 +103,32 @@ final class Resample {
     /**
      * Mete un bloque de entrada (intercalado L,R) y escribe la salida ya a
      * 44,1 kHz. Devuelve las muestras escritas.
+     *
+     * Se parte en trozos: un decodificador puede entregar la pista entera de
+     * una vez (los WAV, por ejemplo) y reservar el bufer para todo el archivo
+     * eran cientos de MB y un OutOfMemoryError.
      */
     long push(short[] in, int frames, DataOutputStream out) throws IOException {
-        if (frames <= 0) return 0;
+        if (frames <= 0 || in == null) return 0;
+        int slice = 4096;
+        if (frames <= slice) return pushBlock(in, 0, frames, out);
+        long total = 0;
+        for (int off = 0; off < frames; off += slice) {
+            total += pushBlock(in, off, Math.min(slice, frames - off), out);
+        }
+        return total;
+    }
+
+    /** Un trozo de {@link #push}, con el bufer acotado. */
+    private long pushBlock(short[] in, int offset, int frames, DataOutputStream out)
+            throws IOException {
         if (bypass) {
             // Misma frecuencia: se copia tal cual, sin tocar ni una muestra.
             byte[] bytes = new byte[frames * 4];
             int o = 0;
             for (int i = 0; i < frames; i++) {
-                short l = in[i * 2];
-                short r = in[i * 2 + 1];
+                short l = in[(offset + i) * 2];
+                short r = in[(offset + i) * 2 + 1];
                 bytes[o++] = (byte) (l & 0xFF);
                 bytes[o++] = (byte) ((l >> 8) & 0xFF);
                 bytes[o++] = (byte) (r & 0xFF);
@@ -128,8 +144,8 @@ final class Resample {
             buf = bigger;
         }
         for (int i = 0; i < frames; i++) {
-            buf[(len + i) * 2] = in[i * 2] / 32768f;
-            buf[(len + i) * 2 + 1] = in[i * 2 + 1] / 32768f;
+            buf[(len + i) * 2] = in[(offset + i) * 2] / 32768f;
+            buf[(len + i) * 2 + 1] = in[(offset + i) * 2 + 1] / 32768f;
         }
         len += frames;
         return emit(out, false);
@@ -153,7 +169,11 @@ final class Resample {
             int last = i0 + taps;
             boolean inside = i0 >= 0 && last <= len;
             if (!inside) {
-                if (!drain) break;
+                // Al principio la ventana cuelga por la izquierda: ahi el
+                // bufer vale cero, igual que al drenar el final. Si se corta
+                // en ese punto, pos nunca avanza y el bufer se come la pista
+                // entera (OutOfMemoryError con pistas largas a 48 kHz).
+                if (!drain && last > len) break;
                 if (i0 >= len) break;
             }
             int phase = (int) ((pos - Math.floor(pos)) * PHASES);

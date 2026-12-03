@@ -577,3 +577,65 @@ Suite completa en verde: 35 casos de Automix, 27 de FX y el resto de tests JVM,
 Limite honesto: sin ADB no se puede oir si cruje al mover el mando ni medir la
 latencia percibida. Queda **sin verificar en dispositivo** hasta que el usuario
 pruebe los tres botones con una pista sonando.
+
+## Fase 3 verificada de oido y ajustes de la 1.6 (02/12)
+
+La fase 3 se cerro el 01/12 con la cadena escrita y la suite en verde, pero sin
+oirla. El usuario probo los tres botones en su movil (POCO X6 Pro 5G, ADB
+inalambrico) y no notaba el BASS. Esta campana sirvio para medirlo, arreglarlo
+y cerrar la fase de oido.
+
+- Diagnostico por logcat: `DeckFx` gano una traza opcional (`TRACE`, tag
+  `NeuroMixFx`) con RMS de entrada, salida, post-reverb y por banda. Con FX
+  neutro `in == out == post` al decimo de dB; con BASS ON, +5/+6 dB reales.
+  La traza queda apagada en el build de release.
+- **Por que el BASS no se oia:** el movil estaba sacando por altavoz
+  (`dumpsys media.audio_flinger`: `AUDIO_DEVICE_OUT_SPEAKER`) y el estante
+  estaba en 100-120 Hz, por debajo de lo que ese altavoz reproduce. Ahora el
+  boton hace un pico de +10 dB en 150 Hz (Q 0,75) mas un estante de +6 dB en
+  80 Hz para cascos y equipo.
+- **Reverb:** la cola moria en ~0,3 s porque el feedback (0,78) no daba para
+  mas, asi que la rampa de apagado no se oia. Sube a 0,80 en marcha y a 0,93
+  durante la cola, con la mezcla desvaneciendose a cero en 1,4 s. Medido en
+  JVM tras apagar: -25 dB a 100 ms, -38 dB a 500 ms, -48 dB a 900 ms.
+- Prueba con pista sintetica propia (ruido rosa + tonos de 60/100/180/1000 Hz,
+  `nmx-test.wav`) para separar el FX del contenido y descartar distorsion: sin
+  recorte duro, el `softClip` de salida solo actua por encima de 0,85.
+- Verificacion de oido del usuario, con cascos y altavoz, en tres rondas:
+  BASS con cuerpo claro, EQ aclara, REVERB deja cola; los tres juntos limpios,
+  sin distorsion ni underruns.
+
+Bugs encontrados y cerrados en la misma campana:
+
+- **BUG-20:** OutOfMemoryError con pistas largas que no van a 44,1 kHz. El
+  bufer de `Resample` se quedaba con la pista entera porque al principio la
+  ventana del sinc colgaba por la izquierda y `emit` cortaba sin avanzar.
+  Ahora se trata como ceros y `push` parte la entrada en trozos de 4096
+  frames. `ResampleTest` pasa a 17 casos con un test de bufer acotado.
+- **BUG-21:** el panel REC se quedaba en "INICIAR REC" con el servicio
+  grabando; `syncRecState()` va en cada tick antes del guard. Ademas la
+  cabecera del WAV se refresca cada 2 s y se parchea al cerrar.
+- **BUG-22:** pulsar play antes de terminar el decode dejaba la pista sonando
+  por el `MediaPlayer` (FX del sistema). Al acabar el decode se migra al motor
+  con posicion, key lock, FX, tempo y ganancia.
+
+Suites y builds de la 1.6 (versionCode 7):
+
+| Prueba | Resultado |
+|---|---|
+| `AutomixLogicTest` | 35 casos |
+| `MidiBleCodecTest` | 16 casos |
+| `MixMathTest` | 24 casos |
+| `PcmTrackTest` | 45 casos |
+| `ResampleTest` | 17 casos |
+| `TimeStretchTest` | 31 casos |
+| `StretchQualityTest` | OK |
+| `FxChainTest` | 30 casos |
+| `contract_checks.py` | 33 comprobaciones |
+| `parity.py` | 100/100 |
+
+Artefactos: `neuromix-ia.apk`, `neuromix-ia-release.apk`,
+`neuromix-ia-motores.apk` y `neuromix-ia-motores-release.apk` (en este
+clean-room `motors/` no existe, asi que los dos ultimos son el APK simple).
+
+
