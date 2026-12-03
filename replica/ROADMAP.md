@@ -70,6 +70,28 @@ Lo que sí es de la réplica se quedó, como plus sobre djay:
   caché (`_bars`/`_deep`) y vuelve al reiniciar sin decodificar de nuevo.
   `SectionsTest` cubre la clasificación y `Camelot.fromKey`.
 
+**1.9 — buscador y filtros de biblioteca.** Era el punto 3 de "lo que duele" y
+solo faltaba UI: BPM y tonalidad ya se calculaban al analizar la pista.
+
+- **Buscador** por título o artista, sin mayúsculas ni tildes (`corazon`
+  encuentra `Corazón`). `LibraryFilter.textMatch` pliega el texto y la lista se
+  refresca en cada tecla (`TextWatcher`), sin botón de buscar.
+- **Filtro por BPM** contra la pista que está cargada: `±4 %`, `±8 %`, `±16 %`
+  y apagado, ciclando con el chip `BPM`. Cuando está puesto, el chip se ilumina.
+- **Match armónico** con la rueda Camelot: misma clave, relativa (`8A` con `8B`)
+  o vecinas (`±1`, con `12` pegado a `1`). El chip `MATCH` muestra la clave de
+  referencia (`MATCH 7B`) y se ilumina al activarse.
+- La referencia es la pista del deck A (o la de B si A está vacío). Si no hay
+  referencia con BPM/tonalidad, los filtros se apagan solos en vez de dejar la
+  lista vacía.
+- La cabecera pasa a `N de M canciones` y la lista vacía dice `Nada coincide con
+  la búsqueda o el filtro`. Si hay pistas sin analizar con un filtro puesto, se
+  analizan de fondo (`analizando N` en la cabecera) y la lista se ajusta sola.
+- La tonalidad de cada fila se lee en Camelot (`KEY 7B`), igual que en el deck.
+- Reglas en clase pura `LibraryFilter` (sin Android) para poder probarlas en JVM:
+  `LibraryFilterTest` cubre texto, tildes, tolerancias y bordes de BPM, y la
+  rueda Camelot (38 casos).
+
 ---
 
 ## 3. Lo que duele ahora, por orden
@@ -138,8 +160,8 @@ hot cues múltiples (4–8 por deck), beat jump y quantize.
   `MixEngine`, así que se calcula sin `Visualizer`.
 - **Salida mono** y **limitador real**: ahora son "imposible con MediaPlayer" y
   "un clamp a 0,9"; con el motor se hacen de verdad (fase 5).
-- **Buscador de biblioteca**, filtros por BPM/tonalidad, match armónico: los
-  datos ya están calculados, falta la UI.
+- **Buscador de biblioteca**, filtros por BPM/tonalidad, match armónico: **hecho**
+  en la 1.9 (`LibraryFilter`, chips `BPM` y `MATCH`).
 - **Sync por beatgrid** (Automix fase 2 / motor fase 5): hoy cuadra por reloj de
   UI; con el reloj de la fase 4 pasa a ser por muestra.
 
@@ -155,7 +177,8 @@ hot cues múltiples (4–8 por deck), beat jump y quantize.
 | Fase 3 (EQ, filtro, reverb) | **verificado de oído** (1.6): BASS con cuerpo, EQ y cola de reverb; los tres juntos limpios |
 | BUG-23 (corte al relevar MediaPlayer → motor) | **verificado de oído y por logcat** (1.7): relevo corto de ~12 ms alineado al beat + caché del tema siguiente calentada 60 s antes, así que la transición va motor→motor sin relevo (`deck.play … src=engine`, sin `migrado a motor`) |
 | Núcleo DJ opcional (`com.neuromix.dj`) | **fuera de la app** (1.8): movido a `..\nexo-integracion\`; ningún ajuste de la UI lo necesita |
-| Camelot + mapa de secciones (1.8) | **compila y suite verde; sin verificar en dispositivo**: el `8A` y la banda de secciones hay que verlos en el móvil |
+| Camelot + mapa de secciones (1.8) | **verificado en emulador API 33** (1.9): la línea del deck sale `GROOVE · -01:40 · 123.0 BPM · 7A · +0%` y la banda de secciones pinta el verde de GROOVE (rgb 58,153,119) sobre la onda |
+| Buscador y filtros BPM/MATCH (1.9) | **probado en emulador API 33**: buscar `dri` deja `1 de 7`; `BPM ±4 %` deja `1 de 5` y `±16 %` deja `2 de 5`; el análisis de fondo pasa de `analizando 3` a `analizando 2` mientras corre. El chip `MATCH` no se pudo probar en esa sesión porque el deck no llegó a cargar pista (MediaPlayer `-38` en el emulador); la rueda va cubierta por `LibraryFilterTest` |
 | Fase 4 | no existe todavía |
 
 Sin ADB, todo lo que no sea medible por archivo (crujidos, latencia, respuesta

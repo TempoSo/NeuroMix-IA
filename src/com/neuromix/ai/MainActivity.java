@@ -34,6 +34,10 @@ import android.graphics.drawable.GradientDrawable;
 
 import android.text.TextUtils;
 
+import android.text.Editable;
+
+import android.text.TextWatcher;
+
 import android.view.DragEvent;
 
 import android.view.Gravity;
@@ -48,7 +52,11 @@ import android.view.WindowInsets;
 
 import android.view.ViewGroup;
 
+import android.view.inputmethod.EditorInfo;
+
 import android.widget.Button;
+
+import android.widget.EditText;
 
 import android.widget.PopupMenu;
 
@@ -145,6 +153,13 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
     private final java.util.Set<String> deepQueued =
             java.util.Collections.synchronizedSet(new java.util.HashSet<String>());
 
+    /** Pistas cuyo analisis rapido (BPM/tono) ya esta en cola desde la lista. */
+    private final java.util.Set<String> quickQueued =
+            java.util.Collections.synchronizedSet(new java.util.HashSet<String>());
+
+    /** Analisis rapidos en curso, para el "analizando N" de la cabecera. */
+    private int quickPending;
+
 
 
     private Palette palette;
@@ -214,6 +229,17 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
     private String nowWaveKey = "";
 
     private Button[] libFilterButtons = new Button[3];
+
+    /** Buscador de la biblioteca y filtros por BPM / match armónico. */
+    private EditText librarySearch;
+
+    private Button bpmFilterBtn;
+
+    private Button matchFilterBtn;
+
+    private int bpmFilterStep = LibraryFilter.BPM_OFF;
+
+    private boolean matchFilterOn;
 
 
 
@@ -1974,6 +2000,50 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
 
 
 
+        // Buscador: filtra al escribir, sin botón de "aplicar".
+
+        librarySearch = new EditText(this);
+
+        librarySearch.setSingleLine(true);
+
+        librarySearch.setTextSize(12);
+
+        librarySearch.setTextColor(palette.text);
+
+        librarySearch.setHintTextColor(palette.muted);
+
+        librarySearch.setHint("Buscar título o artista");
+
+        librarySearch.setBackground(rounded(palette.surfaceAlt, 8));
+
+        librarySearch.setPadding(dp(10), dp(6), dp(10), dp(6));
+
+        librarySearch.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
+
+        LinearLayout.LayoutParams searchParams = matchWidth();
+
+        searchParams.setMargins(0, dp(4), 0, dp(4));
+
+        librarySearch.setLayoutParams(searchParams);
+
+        librarySearch.addTextChangedListener(new TextWatcher() {
+
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
+
+            public void onTextChanged(CharSequence s, int start, int before, int count) { }
+
+            public void afterTextChanged(Editable s) {
+
+                refreshLibrary();
+
+            }
+
+        });
+
+        card.addView(librarySearch);
+
+
+
         // Acción principal, selector de orden, filtros y menú de overflow.
 
         HorizontalScrollView toolsScroll = new HorizontalScrollView(this);
@@ -2026,22 +2096,6 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
 
 
 
-        String[] filters = {"TODO", "FAV", "RECIENTES"};
-
-        for (int i = 0; i < filters.length; i++) {
-
-            final int filter = i;
-
-            libFilterButtons[i] = action(filters[i], new View.OnClickListener() {
-
-                public void onClick(View v) { setLibraryFilter(filter); }
-
-            });
-
-            tools.addView(libFilterButtons[i]);
-
-        }
-
         Button overflow = action("⋮", new View.OnClickListener() {
 
             public void onClick(View v) { showLibraryMenu(v); }
@@ -2055,6 +2109,59 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
         toolsScroll.addView(tools);
 
         card.addView(toolsScroll);
+
+
+
+        // Filtros en su propia fila, pegados al buscador: si van dentro de la
+        // fila de acciones quedan fuera de pantalla y nadie los encuentra.
+
+        HorizontalScrollView filterScroll = new HorizontalScrollView(this);
+
+        LinearLayout filterRow = row();
+
+        // Contra la pista que suena: BPM cercano y tonalidad compatible. Van
+        // primero porque son los que más se usan al preparar un set.
+        bpmFilterBtn = action("BPM", new View.OnClickListener() {
+
+            public void onClick(View v) { cycleBpmFilter(); }
+
+        });
+
+        filterRow.addView(bpmFilterBtn);
+
+        filterRow.addView(spacerWidth(dp(4)));
+
+        matchFilterBtn = action("MATCH", new View.OnClickListener() {
+
+            public void onClick(View v) { toggleMatchFilter(); }
+
+        });
+
+        filterRow.addView(matchFilterBtn);
+
+        filterRow.addView(spacerWidth(dp(8)));
+
+        String[] filters = {"TODO", "FAV", "RECIENTES"};
+
+        for (int i = 0; i < filters.length; i++) {
+
+            final int filter = i;
+
+            libFilterButtons[i] = action(filters[i], new View.OnClickListener() {
+
+                public void onClick(View v) { setLibraryFilter(filter); }
+
+            });
+
+            filterRow.addView(libFilterButtons[i]);
+
+            filterRow.addView(spacerWidth(dp(4)));
+
+        }
+
+        filterScroll.addView(filterRow);
+
+        card.addView(filterScroll);
 
 
 
@@ -2244,9 +2351,62 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
 
         if (library == null) return;
 
+        // Los filtros por BPM/tonalidad necesitan una pista de referencia; si
+        // se descargan los decks, se apagan solos en vez de dejar la lista vacía.
+        Track reference = filterReference();
+        if (reference == null || reference.analysis == null || reference.analysis.bpm <= 0) {
+            bpmFilterStep = LibraryFilter.BPM_OFF;
+        }
+        if (reference == null || Camelot.fromKey(filterKey(reference)).isEmpty()) {
+            matchFilterOn = false;
+        }
+        String searchText = librarySearch == null ? "" : librarySearch.getText().toString();
+        library.setViewFilter(searchText, reference, bpmFilterStep, matchFilterOn);
+        List<Track> visible = library.sorted(libraryFilter);
+
+        // Con un filtro de BPM/tono activo, las pistas sin analizar quedarian
+        // fuera por falta de datos: se analizan de fondo y la lista se ajusta
+        // sola al terminar cada una.
+        if (bpmFilterStep != LibraryFilter.BPM_OFF || matchFilterOn) {
+
+            int queued = 0;
+
+            for (Track t : library.songs()) {
+
+                if (t.analysis != null || t.uri == null) continue;
+
+                if (queued >= 40) break;
+
+                queueAnalysis(t);
+
+                queued++;
+
+            }
+
+        }
+
         for (int i = 0; i < libFilterButtons.length; i++) {
 
             if (libFilterButtons[i] != null) highlight(libFilterButtons[i], i == libraryFilter);
+
+        }
+
+        if (bpmFilterBtn != null) {
+
+            bpmFilterBtn.setText(bpmFilterStep == LibraryFilter.BPM_OFF
+                    ? "BPM" : LibraryFilter.bpmLabel(bpmFilterStep));
+
+            highlight(bpmFilterBtn, bpmFilterStep != LibraryFilter.BPM_OFF);
+
+        }
+
+        if (matchFilterBtn != null) {
+
+            String refCamelot = Camelot.fromKey(filterKey(reference));
+
+            matchFilterBtn.setText(refCamelot.isEmpty() ? "MATCH" : "MATCH " + refCamelot);
+
+            highlight(matchFilterBtn, matchFilterOn);
 
         }
 
@@ -2278,7 +2438,15 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
 
         if (libraryStatus != null) {
 
-            libraryStatus.setText(library.songs().size() + " Canciones · "
+            String count = library.hasFilter()
+
+                    ? visible.size() + " de " + library.songs().size() + " canciones"
+
+                    : library.songs().size() + " Canciones";
+
+            if (quickPending > 0) count = count + " · analizando " + quickPending;
+
+            libraryStatus.setText(count + " · "
 
                     + library.totalDurationLabel() + " · "
 
@@ -2336,11 +2504,15 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
 
             songList.removeAllViews();
 
-            List<Track> list = library.sorted(libraryFilter);
+            List<Track> list = visible;
 
             if (list.isEmpty()) {
 
-                songList.addView(text("Sin pistas aquí. Pulsa AGREGAR.", palette.muted, 11));
+                songList.addView(text(library.hasFilter()
+
+                        ? "Nada coincide con la búsqueda o el filtro."
+
+                        : "Sin pistas aquí. Pulsa AGREGAR.", palette.muted, 11));
 
             } else {
 
@@ -2506,7 +2678,12 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
 
         String artist = t.artist == null || t.artist.isEmpty() ? "—" : t.artist;
 
-        String key = t.key == null || t.key.isEmpty() ? "—" : t.key;
+        // En la lista se lee en Camelot (8A), igual que en el deck; si la pista
+        // no tiene tonalidad analizada se deja el texto crudo.
+        String camelotKey = Camelot.fromKey(filterKey(t));
+
+        String key = camelotKey.isEmpty()
+                ? (t.key == null || t.key.isEmpty() ? "—" : t.key) : camelotKey;
 
         info.addView(text(artist + "  ·  KEY " + key, palette.muted, 10));
 
@@ -2737,6 +2914,69 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
 
 
 
+    /** Pista de referencia de los filtros: la que suena en un deck, A primero. */
+    private Track filterReference() {
+
+        Track t = deckA == null ? null : deckA.currentTrack();
+
+        if (t == null && deckB != null) t = deckB.currentTrack();
+
+        return t;
+
+    }
+
+    private void cycleBpmFilter() {
+
+        Track ref = filterReference();
+
+        if (ref == null || ref.analysis == null || ref.analysis.bpm <= 0) {
+
+            action("Carga una pista en un deck para filtrar por BPM");
+
+            return;
+
+        }
+
+        bpmFilterStep = (bpmFilterStep + 1) % LibraryFilter.BPM_STEPS;
+
+        refreshLibrary();
+
+        action("Filtro " + LibraryFilter.bpmLabel(bpmFilterStep));
+
+    }
+
+    private void toggleMatchFilter() {
+
+        Track ref = filterReference();
+
+        if (!matchFilterOn && (ref == null || Camelot.fromKey(filterKey(ref)).isEmpty())) {
+
+            action("Carga una pista con tonalidad para buscar match");
+
+            return;
+
+        }
+
+        matchFilterOn = !matchFilterOn;
+
+        refreshLibrary();
+
+        action(matchFilterOn ? "Match armónico activado" : "Match armónico desactivado");
+
+    }
+
+    private static String filterKey(Track t) {
+
+        if (t == null) return null;
+
+        if (t.analysis != null && t.analysis.key != null) return t.analysis.key;
+
+        return t.key;
+
+    }
+
+
+
     private void toggleLibraryShuffle() {
 
         boolean value = !library.isShuffle();
@@ -2881,6 +3121,51 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
                         settings.edit().putFloat("saved_bpm", savedBpm).apply();
 
                         action("BPM guardado: " + savedBpm);
+
+                    }
+
+                });
+
+            }
+
+        });
+
+    }
+
+
+
+    /**
+     * Analisis rapido lanzado desde la biblioteca: sin toasts ni cambios en los
+     * decks, solo para que los filtros de BPM/tono tengan datos que comparar.
+     */
+    private void queueAnalysis(final Track t) {
+
+        if (t == null || t.analysis != null || t.uri == null) return;
+
+        final String key = t.uri.toString();
+
+        if (!quickQueued.add(key)) return;
+
+        quickPending++;
+
+        executor.execute(new Runnable() {
+
+            public void run() {
+
+                analyze(t);
+
+                handler.post(new Runnable() {
+
+                    public void run() {
+
+                        // No se quita de quickQueued: si el archivo no se puede
+                        // leer no queremos reintentarlo en bucle con cada refresco.
+
+                        if (quickPending > 0) quickPending--;
+
+                        if (t.analysis != null) library.save(MainActivity.this);
+
+                        refreshLibrary();
 
                     }
 

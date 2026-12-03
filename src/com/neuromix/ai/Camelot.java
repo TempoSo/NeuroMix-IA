@@ -67,6 +67,35 @@ final class Camelot {
         return base;
     }
 
+    /**
+     * Match armónico de la rueda: misma clave, vecina (±1 con la misma letra) o
+     * la relativa (mismo número con la otra letra). 12 y 1 son vecinas porque
+     * la rueda es un círculo.
+     */
+    static boolean compatible(String aRaw, String bRaw) {
+        String a = fromKey(aRaw);
+        String b = fromKey(bRaw);
+        if (a.isEmpty() || b.isEmpty()) return false;
+        int na = number(a);
+        int nb = number(b);
+        char la = a.charAt(a.length() - 1);
+        char lb = b.charAt(b.length() - 1);
+        if (na == nb) return true;
+        if (la != lb) return false;
+        int diff = Math.abs(na - nb);
+        return diff == 1 || diff == 11;
+    }
+
+    /** Número de la clave Camelot ("8A" -> 8), o 0 si no lo es. */
+    static int number(String camelot) {
+        if (!isCamelot(camelot)) return 0;
+        try {
+            return Integer.parseInt(camelot.substring(0, camelot.length() - 1));
+        } catch (NumberFormatException e) {
+            return 0;
+        }
+    }
+
     /** true si ya viene en Camelot ("8A"). */
     static boolean isCamelot(String value) {
         if (value == null || value.length() < 2) return false;

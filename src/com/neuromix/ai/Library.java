@@ -41,6 +41,12 @@ final class Library {
     private boolean repeat = true;
     private int sort = SORT_DEFAULT;
 
+    /** Buscador y filtros de la pestaña Canciones (no se persisten). */
+    private String query = "";
+    private Track reference;
+    private int bpmStep = LibraryFilter.BPM_OFF;
+    private boolean matchKey;
+
     void setListener(Listener listener) {
         this.listener = listener;
     }
@@ -186,7 +192,10 @@ final class Library {
 
     /** Vista ordenada de la pestaña activa (selector "Predeterminado" de djay). */
     List<Track> sorted(int filter) {
-        List<Track> out = new ArrayList<>(filtered(filter));
+        List<Track> out = new ArrayList<>();
+        for (Track t : filtered(filter)) {
+            if (matches(t)) out.add(t);
+        }
         switch (sort) {
             case SORT_TITLE:
                 Collections.sort(out, new java.util.Comparator<Track>() {
@@ -229,6 +238,46 @@ final class Library {
             case SORT_RECENT: return "Recientes";
             default: return "Predeterminado";
         }
+    }
+
+    /**
+     * Ajusta buscador y filtros. La referencia es la pista que suena en un deck:
+     * el BPM y la tonalidad se comparan contra ella. No notifica para no
+     * reentrar en {@link #changed()} desde el refresco de la UI.
+     */
+    void setViewFilter(String query, Track reference, int bpmStep, boolean matchKey) {
+        this.query = query == null ? "" : query;
+        this.reference = reference;
+        this.bpmStep = bpmStep < 0 || bpmStep >= LibraryFilter.BPM_STEPS
+                ? LibraryFilter.BPM_OFF : bpmStep;
+        this.matchKey = matchKey;
+    }
+
+    /** true si hay algo que reduce la lista (para el "3 de 40 canciones"). */
+    boolean hasFilter() {
+        return !query.trim().isEmpty()
+                || bpmStep != LibraryFilter.BPM_OFF
+                || matchKey;
+    }
+
+    private String viewKey(Track t) {
+        if (t.analysis != null && t.analysis.key != null) return t.analysis.key;
+        return t.key;
+    }
+
+    private boolean matches(Track t) {
+        if (!LibraryFilter.textMatch(t.name, t.artist, query)) return false;
+
+        double bpm = t.analysis == null ? 0 : t.analysis.bpm;
+        double referenceBpm = reference == null || reference.analysis == null
+                ? 0 : reference.analysis.bpm;
+        if (!LibraryFilter.bpmMatch(bpm, referenceBpm, bpmStep)) return false;
+
+        if (matchKey) {
+            if (reference == null) return false;
+            if (!Camelot.compatible(viewKey(t), viewKey(reference))) return false;
+        }
+        return true;
     }
 
     /** Duración total de la biblioteca para la cabecera "7 h 30 min". */

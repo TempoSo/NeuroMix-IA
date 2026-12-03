@@ -760,3 +760,66 @@ Artefactos de la 1.8 (versionCode 9), subidos y con HTTP 200:
 - `neuromix-fuentes.zip` (107 entradas de `git ls-files`) -> https://gofile.io/d/0uJLhqal
   El md5 del zip va en el mensaje del commit: si se escribe aqui, el propio zip
   cambia y el md5 deja de valer.
+
+---
+
+## 1.9 — buscador y filtros de biblioteca (versionCode 10)
+
+Cierra el punto 3 de "lo que duele": BPM y tonalidad ya se calculaban al
+analizar, faltaba la UI.
+
+- `LibraryFilter` (clase pura, sin Android): `textMatch` pliega mayusculas y
+  tildes (`corazon` encuentra `Corazón`), `bpmMatch` con tolerancia relativa
+  (±4 / 8 / 16 % y un epsilon para el borde exacto) y `bpmLabel`.
+- `Camelot.compatible(a, b)`: misma clave, relativa (mismo numero, otra letra) y
+  vecinas ±1 con la rueda cerrada (12 <-> 1). `Camelot.number` para leer el
+  numero; el texto se normaliza a mayusculas para aceptar `8a`.
+- `Library`: `setViewFilter(query, reference, bpmStep, matchKey)`, `hasFilter()`
+  y `matches()`; `sorted()` filtra antes de ordenar. La referencia es la pista
+  del deck A o, si esta vacio, la de B.
+- `MainActivity`: buscador `EditText` con `TextWatcher` (refresco por tecla, sin
+  boton) y una fila propia de chips (`BPM`, `MATCH`, `TODO`, `FAV`, `RECIENTES`)
+  dentro de un `HorizontalScrollView`; en la fila de acciones quedaban fuera de
+  pantalla. `BPM` cicla apagado -> ±4 % -> ±8 % -> ±16 %; `MATCH` muestra la
+  clave de referencia (`MATCH 7B`) y se ilumina al activarse. Si no hay
+  referencia con BPM/tonalidad, los dos se apagan solos en vez de dejar la lista
+  vacia.
+- Las pistas sin analizar quedarian fuera de cualquier filtro de BPM/tono, asi
+  que con un filtro puesto se analizan de fondo (`queueAnalysis` sobre el
+  `executor`, un solo hilo, sin toasts) y la cabecera muestra `analizando N`. Si
+  un archivo no se puede leer no se reintenta en bucle.
+- Lista: cabecera `N de M canciones`, vacio `Nada coincide con la busqueda o el
+  filtro` y la tonalidad de cada fila en Camelot (`KEY 7B`), igual que el deck.
+
+Suites: `LibraryFilterTest` nuevo (38 casos: texto, tildes, bordes de BPM y
+rueda Camelot), `SectionsTest` 35/35, `FxChainTest` 30/30, `AutomixLogicTest`
+40/40, `contract_checks` 33/33 y paridad 100/100.
+
+Verificado en emulador API 33 (no en el movil: ADB sigue sin dispositivo):
+
+- Biblioteca con buscador y chips en pantalla; buscar `dri` deja `1 de 7`.
+- `BPM ±4 %` con Drift (129,2) de referencia deja `1 de 5`; `±16 %` deja `2 de
+  5` (entra Pulse, 123). El texto del chip cambia a `BPM ±4 %` / `BPM ±16 %`.
+- La cabecera pasa por `analizando 3` y baja mientras corre el analisis de fondo.
+- La 1.8, vista por fin en pantalla: linea del deck
+  `GROOVE · -01:40 · 123.0 BPM · 7A · +0%` (volcado de `uiautomator`) y banda de
+  secciones en la onda con el color exacto de GROOVE, `rgb(58,153,119)`, medido
+  con `tools/colorhist.ps1`.
+- **Sin verificar:** el toque real en `MATCH`. En esa sesion el deck no llego a
+  cargar pista (MediaPlayer `-38` con WAV PCM 16 bits en el emulador, fallo del
+  entorno); la rueda va cubierta por `LibraryFilterTest`.
+
+Herramientas nuevas de verificacion (fuera del APK): `tools/colorhist.ps1`
+(cuenta colores de una region de una captura) y `tools/sectionscan.ps1` (busca
+los colores de seccion en la onda).
+
+Artefactos de la 1.9 (versionCode 10), subidos y con HTTP 200:
+
+- `neuromix-ia.apk` md5 `d67a2a82632048a982bf532310841534`
+  -> https://gofile.io/d/NPBGAGAW
+- `neuromix-ia-motores.apk` md5 `111bee4025f15d72c82bd2ccc99675ed`
+  -> https://gofile.io/d/9fCczdz0
+- `neuromix-fuentes.zip` (111 entradas de `git ls-files`): el md5 y el enlace
+  van en el mensaje del commit. Si se escriben aqui, el propio zip cambia y el
+  md5 deja de valer.
+
