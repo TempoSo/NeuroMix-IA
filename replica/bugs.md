@@ -559,6 +559,10 @@ Pairs of numbers (medidos con el mismo test):
 - **Arreglo:** `DeckView.startDecode` pasa posición, key lock, FX, tempo y
   ganancia al motor cuando termina el decode si el deck ya estaba sonando por
   el `MediaPlayer`, y lo pausa. Log esperado: `deck <id> migrado a motor en X s`.
-- **Estado:** arreglado en la 1.6; pendiente de ver con una pista sin caché.
+- **Estado:** arreglado en la 1.6 y **verificado en el móvil** con una pista sin
+  caché (WAV de 3 min a 48 kHz). Logcat del APK release:
+  `deck.play id=A prepared=true src=player` → `decode A ok=true sec=180` →
+  `deck A migrado a motor en 4.819 s`; la pista siguió avanzando después del
+  cambio (`-02:24` en el deck) con el stream activo, sin silencio ni salto.
 
 
