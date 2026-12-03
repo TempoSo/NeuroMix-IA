@@ -638,4 +638,9 @@ Artefactos: `neuromix-ia.apk`, `neuromix-ia-release.apk`,
 `neuromix-ia-motores.apk` y `neuromix-ia-motores-release.apk` (en este
 clean-room `motors/` no existe, asi que los dos ultimos son el APK simple).
 
+- `neuromix-ia.apk` md5 `c4f33294...` -> https://gofile.io/d/rzV2AMEp
+- `neuromix-ia-motores.apk` md5 `be5e0aac...` -> https://gofile.io/d/RMYDYX4D
+- `neuromix-fuentes.zip` md5 `bbc25abf...` -> https://gofile.io/d/1wYBgoBh
+- Los tres responden HTTP 200.
+
 
