@@ -69,6 +69,45 @@ public final class MixMathTest {
         check("pcm satura arriba", MixMath.toPcm(50f) == 32767, null);
         check("pcm satura abajo", MixMath.toPcm(-50f) == -32767, null);
 
+        // Mono real: media de L y R en los dos canales.
+        float[] st = {0.6f, 0.2f, -0.4f, 0.8f, 0.3f, -0.3f};
+        MixMath.toMono(st, 3);
+        near("mono frame 0 L", st[0], 0.4, 1e-5);
+        near("mono frame 0 R", st[1], 0.4, 1e-5);
+        near("mono frame 1 L", st[2], 0.2, 1e-5);
+        near("mono frame 1 R", st[3], 0.2, 1e-5);
+        near("mono lado opuesto", st[4], 0.0, 1e-5);
+        near("mono no toca de mas", st[5], 0.0, 1e-5);
+
+        // Limitador: una senal a 2.0 no sale por encima de 0.98.
+        MixMath.Limiter lim = new MixMath.Limiter(44100);
+        float[] loud = new float[2048];
+        for (int i = 0; i < loud.length; i++) loud[i] = (i % 2 == 0) ? 1.6f : 2.0f;
+        float peak = lim.process(loud, 1024);
+        near("limitador pico detectado", peak, 2.0, 1e-4);
+        float outPeak = 0f;
+        for (int i = 0; i < 2048; i++) outPeak = Math.max(outPeak, Math.abs(loud[i]));
+        check("limitador no pasa del umbral", outPeak <= MixMath.Limiter.THRESHOLD + 1e-4,
+                "pico=" + outPeak);
+        check("limitador reduce de verdad", lim.reductionDb() < -3f,
+                "gr=" + lim.reductionDb());
+        check("limitador recorta la ganancia", lim.gain() < 0.6f,
+                "gain=" + lim.gain());
+
+        // Debajo del umbral no toca nada.
+        MixMath.Limiter quiet = new MixMath.Limiter(44100);
+        float[] soft = {0.5f, -0.4f, 0.2f, -0.1f};
+        quiet.process(soft, 2);
+        near("limitador quieto L0", soft[0], 0.5, 1e-6);
+        near("limitador quieto R0", soft[1], -0.4, 1e-6);
+        check("limitador sin reduccion", quiet.reductionDb() == 0f,
+                "gr=" + quiet.reductionDb());
+
+        // Tras 0,5 s de silencio vuelve cerca de 1 (no se queda enterrado).
+        float[] silence = new float[44100 * 2];
+        for (int k = 0; k < 4; k++) lim.process(silence, 22050);
+        check("limitador se recupera", lim.gain() > 0.9f, "gain=" + lim.gain());
+
         System.out.println("MixMathTest: " + passed + " casos OK, "
                 + failures.size() + " fallos");
         for (String f : failures) System.out.println("  FALLO " + f);

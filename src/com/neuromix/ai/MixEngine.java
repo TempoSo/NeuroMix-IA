@@ -65,6 +65,13 @@ final class MixEngine {
     private volatile long warmUntil;
     /** Frames escritos desde que se creó el AudioTrack (incluye el silencio). */
     private volatile long framesWritten;
+    /** Salida mono real: el downmix se hace en la mezcla, no en cada deck. */
+    private volatile boolean monoOutput;
+    /** Limitador de picos de la salida master (no un simple recorte). */
+    private volatile boolean limiterEnabled = true;
+    /** Margen de salida como multiplicador de master (1 = ninguno). */
+    private volatile float outMargin = 1f;
+    private final MixMath.Limiter limiter = new MixMath.Limiter(RATE);
 
     MixEngine(Listener listener) {
         this.listener = listener;
@@ -279,6 +286,39 @@ final class MixEngine {
         s.gain = gain < 0f ? 0f : (gain > 1.6f ? 1.6f : gain);
     }
 
+    /** Salida mono real: mezcla L y R a partes iguales en el bus master. */
+    void setMono(boolean on) {
+        monoOutput = on;
+    }
+
+    /** Limitador de picos de la salida (true por defecto). */
+    void setLimiter(boolean on) {
+        limiterEnabled = on;
+        if (!on) limiter.reset();
+    }
+
+    /** Margen de salida: 2 = +6 dB, 1 = ninguno, 0.5 = -6 dB. */
+    void setOutputMargin(float factor) {
+        outMargin = factor < 0f ? 0f : (factor > 4f ? 4f : factor);
+    }
+
+    boolean isMono() {
+        return monoOutput;
+    }
+
+    boolean isLimiter() {
+        return limiterEnabled;
+    }
+
+    float outputMargin() {
+        return outMargin;
+    }
+
+    /** Última reducción del limitador en dB (0 = sin actuar). */
+    float limiterReductionDb() {
+        return limiter.reductionDb();
+    }
+
     private Slot slot(int index) {
         if (index < 0 || index >= SLOTS) return null;
         return slots[index];
@@ -354,7 +394,26 @@ final class MixEngine {
                 }
                 continue;
             }
+            // Master: margen de salida, limitador y mono, en ese orden. El
+            // limitador va después del margen (para poder domar un +6 dB) y
+            // antes del mono (el downmix nunca sube el pico).
+            float margin = outMargin;
+            if (margin != 1f) {
+                for (int i = 0; i < mix.length; i++) mix[i] *= margin;
+            }
+            if (limiterEnabled) limiter.process(mix, BLOCK);
+            if (monoOutput) MixMath.toMono(mix, BLOCK);
+
             for (int i = 0; i < out.length; i++) out[i] = MixMath.toPcm(mix[i]);
+            if (blocks % 256 == 0) {
+                float gr = limiterEnabled ? limiter.reductionDb() : 0f;
+                if (monoOutput || margin != 1f || gr < -0.1f) {
+                    Log.d(TAG, "engine.out mono=" + monoOutput + " limiter=" + limiterEnabled
+                            + " margin=" + margin
+                            + " peak=" + String.format("%.3f", MixMath.peak(mix, BLOCK))
+                            + " gr=" + String.format("%.1f", gr) + "dB");
+                }
+            }
             try {
                 t.write(out, 0, out.length);
                 framesWritten += BLOCK;

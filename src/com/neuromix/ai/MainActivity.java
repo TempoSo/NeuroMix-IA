@@ -4310,6 +4310,11 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
 
         final Button autoGainBtn = settingsToggle(s, "Gain Automático", "snd_autogain");
 
+        // Igual que el limitador: el motor arranca con gain automatico ON.
+        boolean autoGainInitial = settings.getBoolean("snd_autogain", true);
+        autoGainBtn.setText("Gain Autom\u00e1tico: " + (autoGainInitial ? "ON" : "OFF"));
+        highlight(autoGainBtn, autoGainInitial);
+
         autoGainBtn.setOnClickListener(new View.OnClickListener() {
 
             public void onClick(View v) {
@@ -4366,6 +4371,11 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
         });
 
         final Button limiterBtn = settingsToggle(s, "Limitador de Audio", "snd_limiter");
+        // El motor arranca con limitador ON; la etiqueta debe decir lo mismo que
+        // el estado real o el primer toque lo apagaba sin querer.
+        boolean limiterInitial = settings.getBoolean("snd_limiter", true);
+        limiterBtn.setText("Limitador de Audio: " + (limiterInitial ? "ON" : "OFF"));
+        highlight(limiterBtn, limiterInitial);
 
         limiterBtn.setOnClickListener(new View.OnClickListener() {
 

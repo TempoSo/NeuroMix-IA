@@ -1001,6 +1001,68 @@ Artefactos de la 2.0 (versionCode 12), subidos y con HTTP 200:
 ---
 
 
+## 2.1 — Fase 5: mono real, limitador y margen de salida (versionCode 13)
+
+El master tenía tres ajustes de mentira. `Salida mono` solo guardaba el flag;
+`Limitador` era `Math.min(0.9f, …)` sobre la ganancia del deck, o sea bajaba
+todo a 0,9 de forma permanente y no domaba picos; y el margen de salida se
+perdía al final del mismo cálculo.
+
+**Lo que se añadió**
+
+- `MixMath.toMono()`: media de L y R por frame sobre la mezcla ya sumada, así
+  vale para uno o para los dos decks. Un frame `(L+R)/2` nunca pasa del mayor de
+  los dos, de modo que el downmix no sube el pico que dejó el limitador.
+- `MixMath.Limiter`: ataque instantáneo, umbral 0,98 y liberación exponencial de
+  ~120 ms. Expone la reducción del último bloque (`reductionDb()`) y el pico de
+  entrada (`peak()`); nunca es un compresor, solo baja lo justo cuando la suma de
+  los decks, el margen o un boost del Automix se pasan de 0,98.
+- `MixEngine`: el bus master procesa en este orden margen → limitador → mono, con
+  `setMono`/`setLimiter`/`setOutputMargin` y log cada ~256 bloques:
+  `engine.out mono= limiter= margin= peak= gr=`.
+- `DeckView`: `targetGain()` deja de recortar a 0,9 y de meter el margen; el
+  margen se empuja al motor y, en el camino `MediaPlayer` (que no tiene bus
+  master), se aplica al volumen con tope 1 (`playerGain()`), también durante el
+  relevo.
+- Las etiquetas de `Limitador de Audio` y `Gain Automático` se pintaban con el
+  default de `settingsToggle` (OFF) aunque el valor real fuera ON, y el primer
+  toque las apagaba sin querer. Ahora se pintan con su valor guardado.
+- `MixMathTest` pasa de 24 a 38 casos: downmix, umbral, reducción real,
+  silencio y recuperación tras 0,5 s.
+
+**Verificado en móvil real** (Android 16, ADB inalámbrico), con Corazón Herido:
+
+- Mono: captura REC de la propia app (WAV 44,1 kHz estéreo) con `SALIDA MONO:
+  ON` → 200 000 frames comparados, `maxDiff L-R = 0` y pico 32767. En el motor,
+  `engine.out mono=true`.
+- Limitador: +6 dB de margen y limitador ON → `engine.out margin=2.0
+  peak=0.980 gr=-3.2dB`; el pico se queda en el umbral sin recorte duro.
+- Margen: con el limitador OFF, +6 dB da `peak≈1.144` y «ninguno» `0.601` en el
+  mismo pasaje, o sea el doble. Los siete índices llegan al motor
+  (`margin=2.0/1.4/1.0/0.5/0.35/0.25/0.06`) y el pico cambia con cada uno; en la
+  captura WAV con +6 dB el pico ya llega a 32767.
+- Los tres ajustes se releen de `neuromix_settings` al reiniciar (`deck.out …
+  limiter=true`, `mono=false`, `marginIdx=2 margin=1.0` tras forzar parada).
+
+**No verificado:** el bombeo del limitador en drops continuos, que necesita
+oído; y el +3/+6 dB por `MediaPlayer`, donde Android recorta a 1 (el boost real
+solo existe por el motor, que es el camino normal).
+
+Suites en verde: MidiBle 16, MixMath 38, PcmTrack 54, Resample 17, TimeStretch
+31, FxChain 30, Sections 35, BeatGrid 46, HotCues 28, LibraryFilter 38,
+AutomixLogic 43, contract 33/33 y paridad 100/100.
+
+Artefactos de la 2.1 (versionCode 13), subidos y con HTTP 200:
+
+- `neuromix-ia.apk` md5 `f04e495b53ff11bafea8ff186195c0d0`
+  -> https://gofile.io/d/Ub0z3EmZ
+- `neuromix-ia-motores.apk` md5 `b66d082e4041985ed49a851dda587de0`
+  -> https://gofile.io/d/bRx0pgAo
+- `neuromix-fuentes.zip` md5 (pendiente de esta revisión)
+  -> (pendiente)
+
+---
+
 ## Anexo A — Registro de bugs
 
 Solo se listan incidencias reproducidas. Las sospechas sin reproducir van al

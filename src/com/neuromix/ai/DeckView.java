@@ -785,12 +785,22 @@ final class DeckView extends LinearLayout {
         return ownEngine && engine != null && engine.available() && pcm != null;
     }
 
-    /** Ganancia final del deck, la misma que se le da al motor o al MediaPlayer. */
+    /**
+     * Ganancia del deck antes del master. El margen de salida y el limitador
+     * NO van aquí: se aplican una sola vez sobre la mezcla, en {@link MixEngine}.
+     */
     private float targetGain() {
-        float v = Math.max(0f, Math.min(1f,
-                userVolume * mixGain * (autoGainEnabled ? autoGain : 1.0f) * masterGain * outputMargin));
-        if (limiterEnabled && v > 0.9f) v = 0.9f;
-        return v;
+        return Math.max(0f, Math.min(1.6f,
+                userVolume * mixGain * (autoGainEnabled ? autoGain : 1.0f) * masterGain));
+    }
+
+    /**
+     * Volumen para el MediaPlayer: no tiene bus master propio, así que el margen
+     * se aplica aquí. Android recorta a 1, de modo que el +3/+6 dB solo tiene
+     * efecto real por el motor (el camino normal).
+     */
+    private float playerGain() {
+        return Math.max(0f, Math.min(1f, targetGain() * outputMargin));
     }
 
     /**
@@ -1211,7 +1221,8 @@ final class DeckView extends LinearLayout {
         if (engine != null) engine.setGain(engineSlot(), v);
         if (player == null) return;
         try {
-            player.setVolume(v, v);
+            float pv = playerGain();
+            player.setVolume(pv, pv);
         } catch (Exception ignored) {
         }
     }
@@ -1560,7 +1571,7 @@ final class DeckView extends LinearLayout {
         }
         if (handoverWaitMs(slot) > 8) {
             try {
-                float g = targetGain();
+                float g = playerGain();
                 mp.setVolume(g, g);
             } catch (Exception ignored) {
             }
@@ -1596,7 +1607,8 @@ final class DeckView extends LinearLayout {
                 public void run() {
                     if (!handoverActive || player != mp) return;
                     float base = targetGain();
-                    float pv = (float) Math.cos(t * Math.PI / 2) * base;
+                    float pb = playerGain();
+                    float pv = (float) Math.cos(t * Math.PI / 2) * pb;
                     try {
                         mp.setVolume(pv, pv);
                     } catch (Exception ignored) {
@@ -1613,7 +1625,7 @@ final class DeckView extends LinearLayout {
                 if (player == mp) {
                     try {
                         if (mp.isPlaying()) mp.pause();
-                        float v = targetGain();
+                        float v = playerGain();
                         mp.setVolume(v, v);
                     } catch (Exception ignored) {
                     }
@@ -1705,11 +1717,16 @@ final class DeckView extends LinearLayout {
 
     void setLimiterEnabled(boolean enabled) {
         limiterEnabled = enabled;
+        if (engine != null) engine.setLimiter(enabled);
+        Log.d("NeuroMix", "deck.out id=" + id + " limiter=" + enabled
+                + " gr=" + String.format("%.1f", engine == null ? 0f : engine.limiterReductionDb()));
         applyGain(host.crossPos());
     }
 
     void setMonoOutput(boolean enabled) {
         monoOutput = enabled;
+        if (engine != null) engine.setMono(enabled);
+        Log.d("NeuroMix", "deck.out id=" + id + " mono=" + enabled);
         applyGain(host.crossPos());
     }
 
@@ -1726,6 +1743,9 @@ final class DeckView extends LinearLayout {
             default: factor = 1.0f; break;
         }
         outputMargin = factor;
+        if (engine != null) engine.setOutputMargin(factor);
+        Log.d("NeuroMix", "deck.out id=" + id + " marginIdx=" + idx
+                + " margin=" + factor);
         applyGain(host.crossPos());
     }
 

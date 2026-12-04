@@ -44,11 +44,11 @@ después, en la 1.5.
 | **2.3** | Vocoder de fase como sustituto del WSOLA | **cerrado, no se porta** | kit 01–05 + 1–1,6 dB peor de media |
 | **3** | Biquads propios: EQ de 3 bandas, filtro y reverb | **hecho** (1.5, verificado de oído en la 1.6) | `FxChainTest` 30 casos |
 | **4** | Reloj de beats único: loops y cues por muestra | **hecho y verificado en móvil real** (2.0) | `BeatGridTest` 46, `HotCuesTest` 28 |
-| **5** | **Master: mono real, limitador y margen de salida** | **PENDIENTE (siguiente)** | — |
+| **5** | Master: mono real, limitador y margen de salida | **hecho y verificado en móvil real** (2.1) | `MixMathTest` 38 + captura WAV |
 | **4.1** | Núcleo DJ de planes en JSON (`com.neuromix.dj`) | **fuera de NeuroMix** (1.8): movido a `..\nexo-integracion\` | la app no lo usa |
 
-**Respuesta corta:** el motor ya tiene las fases 0–4; queda la 5
-(mono/limitador) y el repaso de paridad barata (§3.3).
+**Respuesta corta:** el motor tiene las fases 0–5. Lo que queda es el repaso de
+paridad barata (§3.3) y la seria (§3.4).
 
 Fase 2.3 cerrada con la escucha del usuario delante: a 0,8× WSOLA y vocoder casi
 iguales, a 1,2× el WSOLA suena mejor, y la medida ya decía que el vocoder pierde
@@ -148,11 +148,36 @@ Es lo que más separa a un DJ de verdad de una app que reproduce.
   ~150 Hz dentro de la ventana del primer compás; si no hay, se cae al primer
   onset y el usuario siempre puede corregirlo a mano (§3.4).
 
-### 3.2 Fase 5 — master
+### 3.2 Fase 5 — master (hecha en 2.1)
 
-- [ ] Salida mono real (downmix L/R en el motor).
-- [ ] Limitador real (no el clamp a 0,9).
-- [ ] Margen de salida con efecto en todos los valores.
+- [x] Salida mono real: `MixMath.toMono()` promedia L/R sobre la mezcla ya
+      sumada en `MixEngine`. Antes solo se guardaba el flag: el ajuste no hacía
+      nada.
+- [x] Limitador real (`MixMath.Limiter`): ataque instantáneo (ninguna muestra
+      pasa de 0,98 mientras el pico exista) y liberación exponencial de ~120 ms.
+      Sustituye al clamp de ganancia del deck a 0,9, que bajaba todo el volumen
+      en vez de domar el pico.
+- [x] Margen de salida aplicado una sola vez como master (post-suma,
+      pre-limitador): +6, +3, ninguno, -6, -9, -12 y -24 dB cambian el nivel
+      medido. En el camino `MediaPlayer` (sin bus master) el margen va en el
+      volumen, con tope 1: el boost solo se oye por el motor, que es el camino
+      normal.
+- [x] Orden del master: margen → limitador → mono. El downmix nunca sube el
+      pico respecto de lo que dejó el limitador. Log de diagnóstico cada ~256
+      bloques: `engine.out mono= limiter= margin= peak= gr=`.
+- [x] 14 casos nuevos en `MixMathTest`: downmix, umbral, reducción, silencio y
+      recuperación.
+- [x] Verificación en móvil real: captura REC en WAV 44,1 kHz estéreo con mono
+      ON → `maxDiff L-R = 0` durante 200 000 frames; limitador con +6 dB →
+      `peak=0.980 gr=-3.2dB` sin recorte duro; con limitador OFF el mismo
+      margen da `peak≈1.144` y sin margen `0.601`, o sea el doble. Los siete
+      valores del margen llegan al motor (`2.0/1.4/1.0/0.5/0.35/0.25/0.06`).
+      Las etiquetas de Limitador y Gain Automático ya no se desincronizan del
+      valor real al abrir Ajustes.
+- [ ] Escucha del usuario: que el limitador no bombee en drops continuos.
+      **No verificado** de oído.
+- [ ] Limitador con look-ahead real (hoy el ataque es instantáneo). Solo si la
+      escucha detecta distorsión en transientes.
 
 ### 3.3 Paridad barata (P0) — se puede hacer ya
 
@@ -251,6 +276,7 @@ de "Java puro", no por accidente.
 | Buscador y filtros BPM/MATCH (1.9) | **verificado en móvil real** 2311DRK48G (Android 16) con la 1.9.1: `corazon` → `2 de 13`; `MATCH 7A` → `6 de 13`; `BPM ±4 %` → `1 de 13`, `±8 %` → `2 de 13`, `±16 %` → `3 de 13` (referencia 83 BPM); apagado → `13 Canciones`. El `-38` del emulador es transitorio en el móvil: abre al 2.º intento |
 | Barrido de pistas muertas (1.9.1) | **verificado en móvil real**: 15 → 13 canciones y cola 10 → 9 al arrancar; decks y filtros siguen bien. El borrado al tocar una pista muerta queda **no verificado** |
 | Fase 4 (beatgrid, quantize, beat jump, hot cues, loops) | **verificado en móvil real** (2.0) con Corazón Herido (140,625 BPM) y Adoro (78,125 BPM): rejilla con `first=0.086` / `0.419`, beat jump Q1 y Q4B exactos, quantize de 4 beats (`saved=6.563` = 0,419 + 8 beats), loop auto `in=6.563 out=9.635` y loop manual `in=0.182 out=4.108`, 8 hot cues persistentes y recarga al 2.º intento. SYNC verificado tras el fix: B pasa a `+25%` (140,6 BPM) y la fase baja de `0,399` a `0,001` beats sin perder el tempo. En emulador API 33 (2.0, `Pulse 124`): cue en compás `10.144 s`, loop `1.951 s` y banda del loop en `x 96–168` |
+| Fase 5 (mono, limitador, margen de salida) | **verificado en móvil real** (2.1) con Corazón Herido: mono real medido en una captura REC (`maxDiff L-R = 0` en 200 000 frames), limitador con +6 dB → `peak=0.980 gr=-3.2dB` y, con el limitador OFF, el mismo margen da `peak≈1.144` frente a `0.601` sin margen. Los siete valores del margen llegan al motor y cambian el pico medido. El bombeo del limitador queda **no verificado** hasta la escucha |
 
 Sin ADB, todo lo que no sea medible por archivo (crujidos, latencia, respuesta
 al tacto) queda marcado como **no verificado** hasta que el usuario lo pruebe.
