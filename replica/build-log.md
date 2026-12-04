@@ -891,6 +891,10 @@ arrastraba desde las primeras versiones (`transiciÃ³n` → `transición`).
 `AGENTS.md` y `README.md` se quedan: son reglas y entrada del proyecto, no
 estado.
 
+Artefacto regenerado desde este commit: `neuromix-fuentes.zip`
+-> https://gofile.io/d/yA7Thl58 (el md5 va en el mensaje del commit, por lo
+mismo de siempre: escribirlo dentro cambia el zip).
+
 ---
 
 
