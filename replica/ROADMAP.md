@@ -161,12 +161,45 @@ de aquí y se anota en el build-log.
 | Avanzado | `adv_cue_autoplay`, `adv_loop_save`, `adv_loop_start`, `adv_loop_exit`, `adv_loop_quantize`, `adv_rec_format`, `adv_precue_auto` |
 | MIDI | `midi_cut`, emparejamiento Bluetooth desde la app |
 
-### 3.6 Lo que nunca habrá (licencias, no se copia)
+### 3.6 Laboratorio posterior (aparte, no cuenta)
+
+Nada de aquí entra en las fases 4 y 5, ni retrasa su cierre, ni cuenta para la
+paridad. Se prueba cuando la app esté terminada y publicada, en una rama
+aparte, y solo se adopta si mejora una medida, no una impresión.
+
+**Beat tracking con red neuronal, sin el runtime de TFLite.**
+
+TFLite como librería no entra: es un `.so` nativo más un AAR de Gradle, y este
+proyecto es Java puro sin Gradle y sin NDK. La idea de fondo sí se puede
+probar sin romper nada:
+
+- [ ] Modelo pequeño y abierto (CNN de beat/downbeat) con los pesos en un
+      `.bin` dentro de `assets/`, e inferencia escrita en Java: conv1d + ReLU +
+      pooling + dense. Con 128 frames son decenas de milisegundos.
+- [ ] Preproceso: 22,05 kHz, paso alto a 150 Hz, envolvente RMS por hop.
+- [ ] Banco de prueba propio: 20–30 pistas con BPM y primer beat anotados a
+      mano, incluidas las que hoy fallan.
+- [ ] Medir tres cosas contra el analizador actual: acierto exacto, error de
+      octava (×2 / ÷2) y error de fase del primer beat. Hoy el análisis tarda
+      ~1,1 s por minuto de audio; el sustituto no debe pasar de ahí.
+- [ ] Adoptar solo si baja el error de octava sin empeorar el tiempo.
+
+**Reglas del experimento:** pesos con licencia redistribuible (BSD, MIT o CC0),
+nada de Essentia (AGPL), nada de modelos ni audio de djay, y nada de entrenar
+con audio que no se pueda redistribuir (GTZAN no vale). Si no convence, el
+trabajo queda como documento y la app no cambia.
+
+Si en el laboratorio se concluye que hace falta el runtime real, sería un
+cuarto build aparte (`-WithTflite`) y habría que cambiar a propósito la regla
+de "Java puro", no por accidente.
+
+### 3.7 Lo que nunca habrá (licencias, no se copia)
 
 - ❌ Neural Mix / separación de stems licenciada.
 - ❌ élastique Pro (zplane) y el time-stretch de djay.
 - ❌ Sugar Bytes Turnado.
-- ❌ DeepBeatTracker y el detector de cortes de djay.
+- ❌ DeepBeatTracker y el detector de cortes de djay (sus modelos del APK). El
+  experimento propio con un modelo abierto va aparte, en §3.6.
 - ❌ Contenido licenciado, paywalls PRO, nube/perfiles del fabricante y sus
   recursos gráficos.
 
