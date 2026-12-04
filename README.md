@@ -27,8 +27,9 @@ src/com/neuromix/ai/
 ├─ Track.java               Pista local (URI + nombre + análisis cacheado)
 └─ AudioAnalyzer.java       Motor de análisis intacto (MediaCodec -> PCM)
 
-AUTOMIX_MAP.md              Mapa de la UI/lógica observadas en el APK de referencia
-replica/                    Recon, matriz de features, arquitectura, tokens y build log
+replica/ROADMAP.md          Estado y plan (única fuente de verdad)
+replica/build-log.md        Historia y anexos: bugs, arquitectura, pruebas y Automix
+replica/djay-referencia.md  djay de referencia: comparativa, gap y paridad
 .opencode/skills/           Skills del pack Replica instaladas solo en este proyecto
 motors/DIAGNOSTICO.md       Por qué las libs de terceros no se pueden cargar
 ```
@@ -59,7 +60,7 @@ motors/DIAGNOSTICO.md       Por qué las libs de terceros no se pueden cargar
 ### Automix (comportamiento replicado del original)
 
 `AutomixController` usa los datos de `AudioAnalyzer` y reproduce el flujo mapeado
-en `AUTOMIX_MAP.md`:
+en `replica/build-log.md` (anexo D):
 
 - Disparo automático **N segundos antes del final** (0–15 s, configurable).
 - Puntos **start/end** dibujados sobre la onda (start ≈ 2 %, end = duración − offset).
@@ -126,8 +127,9 @@ En API < 31 se usa la paleta cyan/magenta/amarillo propia.
 NeuroMix/
 ├─ AndroidManifest.xml
 ├─ build.ps1                    Compilación reproducible
-├─ README.md
-├─ AUTOMIX_MAP.md               Mapa UI/Automix del original
+├─ README.md                    Entrada del proyecto
+├─ AGENTS.md                    Reglas para agentes
+├─ replica/                     ROADMAP, build-log, djay-referencia y features.csv
 ├─ src/  res/  assets/
 ├─ e2e/                         Arnés JVM + checks estáticos (sin dispositivo)
 ├─ motors/{qt,native,dex}/      Librerías de terceros (opcionales)
@@ -156,11 +158,15 @@ Sin dispositivo disponible se automatizó la lógica y los contratos:
 .\e2e\run_all.ps1
 ```
 
-- `e2e/AutomixLogicTest.java`: 22 casos JVM con un `Handler` fake (F01, F02, F04, F05).
-- `e2e/contract_checks.py`: 31 checks de clean-room, contratos, REC, UI,
+- `e2e/AutomixLogicTest.java`: 40 casos JVM con un `Handler` fake (F01, F02,
+  F04, F05).
+- `e2e/contract_checks.py`: 33 checks de clean-room, contratos, REC, UI,
   manifiesto, firma, ZIP y contraste.
-- Resultados y caos pendientes en `replica/test-plan.md`, `replica/bugs.md` y
-  `replica/parity.md` (feature score **100 %**, must 11/11).
+- Suites JVM: MidiBle 16, MixMath 24, PcmTrack 45, Resample 17, TimeStretch 31,
+  FxChain 30, Sections 35 y LibraryFilter 38.
+- Resultados y caos pendientes en `replica/build-log.md` (anexos A y C) y
+  `replica/djay-referencia.md` (parte 4) — feature score **100 %**, 14/14
+  must-haves.
 
 ## Flujo Replica (clean-room)
 

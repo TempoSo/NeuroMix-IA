@@ -21,7 +21,9 @@ No afecta a otros proyectos de OpenCode.
 
 ## Flujo de trabajo
 
-1. Leer `AUTOMIX_MAP.md` y `README.md` para no repetir trabajo ya hecho.
+1. Leer `replica/ROADMAP.md` (estado y plan), `replica/djay-referencia.md`
+   (qué hace el original) y el anexo D de `replica/build-log.md` (mapa del
+   Automix) para no repetir trabajo ya hecho.
 2. Mapear la interacción pedida: qué botón hace qué, cuándo dispara, qué muestra.
 3. Implementar la capacidad con clases nuevas o extendiendo las existentes
    (`AutomixController`, `DeckView`, `Library`, `Track`, `MainActivity`).
@@ -34,9 +36,10 @@ No afecta a otros proyectos de OpenCode.
    .\build.ps1 -WithMotors -OutName neuromix-ia-motores
    ```
 
-6. Regenerar `neuromix-fuentes.zip` con `src/`, `res/`, `AndroidManifest.xml`,
-   `build.ps1`, `README.md`, `AUTOMIX_MAP.md` y `motors/README.md` +
-   `motors/DIAGNOSTICO.md`.
+6. Regenerar `neuromix-fuentes.zip` con `git archive --format=zip -o
+   neuromix-fuentes.zip HEAD` (incluye `src/`, `res/`, `AndroidManifest.xml`,
+   `build.ps1`, `README.md`, `replica/` y `motors/README.md` +
+   `motors/DIAGNOSTICO.md`).
 7. Subir los tres archivos a gofile con `curl.exe -X POST
    https://store5.gofile.io/contents/uploadfile -F "file=@<ruta>"` y verificar
    `downloadPage` con un `curl.exe -o NUL -w "%{http_code}" -L`.

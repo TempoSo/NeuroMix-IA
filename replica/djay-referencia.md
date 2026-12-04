@@ -1,9 +1,27 @@
-# djay vs NeuroMix — comparativa técnica completa
+# djay de referencia — comparativa, gap y paridad
+
+**Qué es djay y qué hacemos nosotros.** Documento de referencia: no es estado ni
+plan (eso vive en `replica/ROADMAP.md`) ni historia (eso vive en
+`replica/build-log.md`).
+
+- **Parte 1** — comparativa técnica función por función, ajuste por ajuste.
+- **Parte 2** — gap visual y estructural medido con capturas y OCR.
+- **Parte 3** — recon map: pantallas, flujo y datos inferidos del original.
+- **Parte 4** — cómo se puntúa la paridad y con qué datos (`replica/features.csv`).
+
+Regla clean-room: de djay solo se observa comportamiento, capturas públicas,
+manifiesto, strings localizadas y símbolos. Nunca se copian código, recursos,
+binarios ni licencias.
+
+
+---
+
+## Parte 1 — Comparativa técnica completa
 
 > Documento de trabajo. Se actualiza cada vez que cambia el motor o se cablea un ajuste.
 > Última revisión: djay 5.6.8 (build 66492) vs NeuroMix `rediseno-consola`.
 
-## 0. Cómo se hizo (y qué límite tiene)
+### 0. Cómo se hizo (y qué límite tiene)
 
 | Fuente | Qué se sacó |
 |---|---|
@@ -21,9 +39,9 @@ referencia de algoritmos de beatgrid/EQ.
 
 ---
 
-## 1. Arquitectura: son dos mundos distintos
+### 1. Arquitectura: son dos mundos distintos
 
-### djay 5.6.8
+#### djay 5.6.8
 
 ```
 QML (Qt 6) AOT  →  ViewMode_simple / classic / pro / automix / fourdeck
@@ -67,7 +85,7 @@ Detalles verificados en los símbolos:
   - `ARSegmentBoundaryDetectorModel_quantized.tflite.zip` (1,4 MB) → cortes de sección / drops
   - `ARUnmixer2SuperLight_quantized.crypt` (2,3 MB) → separación de stems (Neural Mix)
 
-### NeuroMix hoy
+#### NeuroMix hoy
 
 ```
 Android Views (Java puro, todo programático)
@@ -97,7 +115,7 @@ Android Views (Java puro, todo programático)
 | Tonalidad | `ARKeyDetector` | correlación de croma con perfiles |
 | Salida | oboe | `MediaPlayer` del sistema |
 
-### Qué implica en la práctica
+#### Qué implica en la práctica
 
 1. **El sync de NeuroMix no puede ser perfecto**: `MediaPlayer` no expone la posición de
    renderizado, así que el alineado se hace por `seek` y siempre queda un margen audible.
@@ -115,7 +133,7 @@ Android Views (Java puro, todo programático)
 
 ---
 
-## 2. Lo que **no** se puede igualar clean-room (y cómo se rodea)
+### 2. Lo que **no** se puede igualar clean-room (y cómo se rodea)
 
 | Función de djay | Por qué no | Qué hace NeuroMix |
 |---|---|---|
@@ -128,15 +146,15 @@ Android Views (Java puro, todo programático)
 | Latencia ultrabaja | requiere acceso a AAudio exclusivo | descartado explícitamente |
 
 Ninguna de estas se va a "copiar". Se sustituyen por implementaciones propias y se dice
-claramente en la UI y en `pending-features.md` qué es real y qué es aproximación.
+claramente en la UI y en `replica/ROADMAP.md` qué es real y qué es aproximación.
 
 ---
 
-## 3. Función por función
+### 3. Función por función
 
 Leyenda: ✅ real y equivalente · 🟡 parcial o aproximado · ❌ no existe.
 
-### 3.1 Decks y transporte
+#### 3.1 Decks y transporte
 
 | Función | djay | NeuroMix | |
 |---|---|---|---|
@@ -157,7 +175,7 @@ Leyenda: ✅ real y equivalente · 🟡 parcial o aproximado · ❌ no existe.
 | Waveform | multi-modo, color por espectro, beatgrid encima | onda por energía + rejilla | 🟡 |
 | Medidor de fase | sí | no | ❌ |
 
-### 3.2 Mixer
+#### 3.2 Mixer
 
 | Función | djay | NeuroMix | |
 |---|---|---|---|
@@ -173,7 +191,7 @@ Leyenda: ✅ real y equivalente · 🟡 parcial o aproximado · ❌ no existe.
 Nota técnica: `MediaPlayer.setVolume` recorta a 1.0, así que un margen **positivo**
 (+6 / +3 dB) no puede subir de 1.0 y en la práctica no hace nada. Los negativos sí funcionan.
 
-### 3.3 FX
+#### 3.3 FX
 
 | Función | djay | NeuroMix | |
 |---|---|---|---|
@@ -183,7 +201,7 @@ Nota técnica: `MediaPlayer.setVolume` recorta a 1.0, así que un margen **posit
 | Instant FX / FX macro | sí, con beat | no | ❌ |
 | Pads | hot cue, loop, slicer, sampler, beat jump | 4 marcadores de posición por deck | 🟡 |
 
-### 3.4 Automix
+#### 3.4 Automix
 
 | Función | djay | NeuroMix | |
 |---|---|---|---|
@@ -195,7 +213,7 @@ Nota técnica: `MediaPlayer.setVolume` recorta a 1.0, así que un margen **posit
 | Punto de inicio / fin | sí, por compases o segundos | sí | ✅ |
 | Transición con stems | Neural Mix | no | ❌ |
 
-### 3.5 Biblioteca
+#### 3.5 Biblioteca
 
 | Función | djay | NeuroMix | |
 |---|---|---|---|
@@ -209,7 +227,7 @@ Nota técnica: `MediaPlayer.setVolume` recorta a 1.0, así que un margen **posit
 | Análisis BPM / key | red neuronal + `ARKeyDetector` | heurístico propio, cacheado | 🟡 |
 | Detección de cortes / drops | modelo TFLite | umbral de energía | 🟡 |
 
-### 3.6 MIDI, grabación, sistema
+#### 3.6 MIDI, grabación, sistema
 
 | Función | djay | NeuroMix | |
 |---|---|---|---|
@@ -223,11 +241,11 @@ Nota técnica: `MediaPlayer.setVolume` recorta a 1.0, así que un margen **posit
 
 ---
 
-## 4. Ajuste por ajuste: qué hace djay y qué hace el nuestro
+### 4. Ajuste por ajuste: qué hace djay y qué hace el nuestro
 
 Los nombres en **negrita** son la clave de `SharedPreferences` en NeuroMix.
 
-### 4.1 General → Carga de canciones
+#### 4.1 General → Carga de canciones
 
 | Ajuste | djay | NeuroMix |
 |---|---|---|
@@ -238,7 +256,7 @@ Los nombres en **negrita** son la clave de `SharedPreferences` en NeuroMix.
 | Ir a Cue Point al cargar | posiciona en el cue guardado | `gen_cue`: guardado, sin efecto |
 | Activar loop al cargar | reactiva el loop guardado | `gen_loop`: guardado, sin efecto |
 
-### 4.2 General → Modo del sync
+#### 4.2 General → Modo del sync
 
 | Ajuste | djay | NeuroMix |
 |---|---|---|
@@ -248,7 +266,7 @@ Los nombres en **negrita** son la clave de `SharedPreferences` en NeuroMix.
 | Mantener sync al cargar canción | hereda el sync del deck | `gen_sync_on_load`: guardado, sin efecto |
 | Restablecer tempo al desactivar sync | vuelve el tempo a 0 % | `gen_reset_tempo`: guardado, sin efecto |
 
-### 4.3 General → Control de tempo
+#### 4.3 General → Control de tempo
 
 | Ajuste | djay | NeuroMix |
 |---|---|---|
@@ -257,7 +275,7 @@ Los nombres en **negrita** son la clave de `SharedPreferences` en NeuroMix.
 | Retraso de reproducción | 0–400 ms antes de que suene el play | **`gen_play_delay`**: cableado en `DeckView.togglePlay()` con `Handler.postDelayed` |
 | Retraso de pausa | 0–400 ms antes de que pare | **`gen_pause_delay`**: cableado igual |
 
-### 4.4 General → Crossfader FX
+#### 4.4 General → Crossfader FX
 
 | Ajuste | djay | NeuroMix |
 |---|---|---|
@@ -265,7 +283,7 @@ Los nombres en **negrita** son la clave de `SharedPreferences` en NeuroMix.
 | Modo de sincronización | Off / Sync / Sync + Blend (mezcla tempo y fase) | `gen_xfade_sync`: guardado, sin efecto |
 | Tipo de Crossfader FX | Echo, Filter, Tremolo, Sweep, Riser, Neural Mix + Tempo Blend y "Mix now" | **no existe** |
 
-### 4.5 Sonido → Mixer
+#### 4.5 Sonido → Mixer
 
 | Ajuste | djay | NeuroMix |
 |---|---|---|
@@ -275,7 +293,7 @@ Los nombres en **negrita** son la clave de `SharedPreferences` en NeuroMix.
 | Resonancia del filtro | Baja, Media, Alta | **`snd_filter`**: cableado, escala la fuerza del `BassBoost` (×0,5 / ×1 / ×1,2) |
 | Ruta FX | pre-fader (el FX se oye aunque bajes el canal) o post-fader | **`snd_fx_route`**: se guarda y se aplica al estado, pero los FX de Android no tienen concepto de pre/post real |
 
-### 4.6 Sonido → Volumen y salida de audio
+#### 4.6 Sonido → Volumen y salida de audio
 
 | Ajuste | djay | NeuroMix |
 |---|---|---|
@@ -285,7 +303,7 @@ Los nombres en **negrita** son la clave de `SharedPreferences` en NeuroMix.
 | Limitador de audio | limitador real en el bus master | **`snd_limiter`**: cableado, pero es un clamp a 0.9, no un limitador con lookahead |
 | Margen de salida | 0 / −6 / −9 / −12 / −24 dB (y +3 / +6) | **`snd_output_margin`**: cableado como factor lineal. Los valores positivos no pueden pasar de 1.0 |
 
-### 4.7 Automix
+#### 4.7 Automix
 
 | Ajuste | djay | NeuroMix |
 |---|---|---|
@@ -297,7 +315,7 @@ Los nombres en **negrita** son la clave de `SharedPreferences` en NeuroMix.
 | Tiempo máximo de reproducción | corta la pista a X minutos | **`am_max_time`**: cableado (dispara la transición antes) |
 | Punto de inicio / fin | por compases o segundos | `am_start_*` / `am_end_*`: el controlador respeta `startPoint()`, pero los campos de segundos/barras del panel son los que mandan |
 
-### 4.8 Biblioteca
+#### 4.8 Biblioteca
 
 | Ajuste | djay | NeuroMix |
 |---|---|---|
@@ -309,7 +327,7 @@ Los nombres en **negrita** son la clave de `SharedPreferences` en NeuroMix.
 | Teclas en colores | colorea por compatibilidad armónica | `lib_key_colors`: guardado, sin efecto |
 | Eliminar de la cola al reproducir | la pista sale de Up Next al sonar | `lib_queue_remove`: cableado |
 
-### 4.9 Avanzado
+#### 4.9 Avanzado
 
 | Ajuste | djay | NeuroMix |
 |---|---|---|
@@ -321,7 +339,7 @@ Los nombres en **negrita** son la clave de `SharedPreferences` en NeuroMix.
 | Formato de grabación | WAV, AIFF, MP3… | `adv_rec_format`: guardado. **Siempre WAV** 44,1 kHz / 16 bit / estéreo |
 | Pre-Cueing: selección automática | elige la salida de auriculares sola | `adv_precue_auto`: guardado. No hay bus de cue (Android no da 2 salidas) |
 
-### 4.10 Dispositivos MIDI
+#### 4.10 Dispositivos MIDI
 
 | Ajuste | djay | NeuroMix |
 |---|---|---|
@@ -331,9 +349,9 @@ Los nombres en **negrita** son la clave de `SharedPreferences` en NeuroMix.
 
 ---
 
-## 5. Roadmap: qué haría falta para igualar y para superar
+### 5. Roadmap: qué haría falta para igualar y para superar
 
-### P0 — se puede hacer ya, impacto alto
+#### P0 — se puede hacer ya, impacto alto
 
 | # | Qué | Por qué | Esfuerzo |
 |---|---|---|---|
@@ -347,7 +365,7 @@ Los nombres en **negrita** son la clave de `SharedPreferences` en NeuroMix.
 | 8 | Crossfader de 5 curvas | dos curvas más en `applyGain` | bajo |
 | 9 | Formato de grabación | WAV ya funciona; añadir MP3/OGG es cambiar el encoder de `RecService` | medio |
 
-### P1 — paridad seria
+#### P1 — paridad seria
 
 | # | Qué | Nota |
 |---|---|---|
@@ -359,7 +377,7 @@ Los nombres en **negrita** son la clave de `SharedPreferences` en NeuroMix.
 | 15 | Cadena de FX propia | `AudioEffect` en serie no da; haría falta procesar PCM. Es el paso previo al motor propio |
 | 16 | Grabación sin `MediaProjection` | capturar el mix dentro de la app en vez de la pantalla |
 
-### P2 — motor nuevo (el salto de verdad)
+#### P2 — motor nuevo (el salto de verdad)
 
 | # | Qué | Qué desbloquea |
 |---|---|---|
@@ -369,15 +387,15 @@ Los nombres en **negrita** son la clave de `SharedPreferences` en NeuroMix.
 | 20 | MIDI learn | hoy el mapa es fijo |
 | 21 | Temas claro/oscuro y multi-idioma | `Palette` ya está centralizada, es barato |
 
-### Lo que nunca habrá (y está bien)
+#### Lo que nunca habrá (y está bien)
 
 Neural Mix, élastique Pro, Sugar Bytes Turnado, DeepBeatTracker y el detector de cortes
 son tecnología licenciada o patentada. No se copian. Se sustituyen por lo de arriba y se
-dice abiertamente en la app y en `pending-features.md`.
+dice abiertamente en la app y en `replica/ROADMAP.md`.
 
 ---
 
-## 6. Dónde NeuroMix puede superar a djay
+### 6. Dónde NeuroMix puede superar a djay
 
 No compite en motor: pierde. Compite en todo lo demás.
 
@@ -388,14 +406,14 @@ No compite en motor: pierde. Compite en todo lo demás.
 | Automix configurable desde el panel | djay esconde casi todo en Ajustes; aquí transición, duración y tempo están a un toque |
 | Diagnóstico a la vista | exportar logs desde Ajustes; ninguna app de DJ de consumo lo hace |
 | Peso y arranque | 0,18 MB contra 207 MB |
-| Honestidad de estado | `pending-features.md` dice qué es real y qué no; djay no distingue "Neural Mix" de "EQ de 3 bandas" |
+| Honestidad de estado | `replica/ROADMAP.md` dice qué es real y qué no; djay no distingue "Neural Mix" de "EQ de 3 bandas" |
 
 El ángulo comercial no es "mejor que djay", es **"lo que necesitas para pinchar en casa,
 sin cuenta, sin suscripción y sin 200 MB"**.
 
 ---
 
-## 7. Resumen de lo verificado en este análisis
+### 7. Resumen de lo verificado en este análisis
 
 - djay 5.6.8 = **Qt 6 + QML compilado** sobre un motor C++ propio (`libdjayApp`, 82,8 MB)
   que no usa `MediaPlayer`: decodifica con MediaCodec y renderiza con oboe.
@@ -410,13 +428,13 @@ sin cuenta, sin suscripción y sin 200 MB"**.
 
 ---
 
-## 8. Qué dice el código descompilado (auditoría del APK, 2026-12-01)
+### 8. Qué dice el código descompilado (auditoría del APK, 2026-12-01)
 
 Esta sección no sale de capturas de pantalla ni de la ficha de la tienda: sale de **descompilar
 el APK 5.6.8** en un entorno aislado y leer el código. Todo lo que se afirma aquí se puede
 señalar con un archivo y una línea.
 
-### 8.1 Método (y por qué se hizo fuera del repo)
+#### 8.1 Método (y por qué se hizo fuera del repo)
 
 | Paso | Herramienta | Resultado |
 |---|---|---|
@@ -435,7 +453,7 @@ Dos avisos técnicos que costaron tiempo: jadx sobre el APK entero se queda sin 
 `com/algoriddim`; los otros cuatro dex, cero). `rabin2 -D all` falla con
 `ERROR: Unsupported demangler` en esta build, de ahí el demanglador en Python.
 
-### 8.2 El Java de djay: 44 clases, todas de pegamento
+#### 8.2 El Java de djay: 44 clases, todas de pegamento
 
 Esto es lo más revelador del análisis. La app entera tiene **44 clases Java propias** y
 **9.299 líneas** de Java en NeuroMix para comparar. djay no tiene lógica de DJ en Java:
@@ -463,7 +481,7 @@ nativo: audio focus, dispositivos, MIDI, MediaStore y notificación.
 Eso tiene una consecuencia práctica para NeuroMix: lo que djay hace en Java **sí es replicable
 tal cual** (son APIs públicas de Android), y es justo la parte que a nosotros nos faltaba.
 
-### 8.3 El motor nativo, por subsistema
+#### 8.3 El motor nativo, por subsistema
 
 `libdjayApp_arm64-v8a.so` = 82,8 MB, **stripped**, 33.396 símbolos. Filtrados los de Qt,
 std, TagLib, oboe y QML, quedan **556 clases/funciones propias** repartidas así:
@@ -491,7 +509,7 @@ Los números que importan, con nombre y apellido:
 - **Streaming**: `beatport::*` (cliente propio), `CMCEchonestMetadataManager` (metadatos de Beatport/Echonest).
 - **Salida**: oboe 702 símbolos → AAudio en API 26+ y OpenSL ES de reserva.
 
-### 8.4 La UI también está en el `.so`
+#### 8.4 La UI también está en el `.so`
 
 `QmlCacheGeneratedCode::_qt_qml_djay_*` da **444 unidades QML compiladas a código C++** dentro
 del binario (no hay `.qml` en el APK: están AOT). Reparto real:
@@ -514,7 +532,7 @@ Esto explica por qué djay se ve igual en iPad y en Mac y por qué su modo 4-dec
 entero: **son pantallas distintas**, no un mismo layout con parámetros. NeuroMix hace lo mismo
 con una sola `MainActivity` y vistas programáticas, que es más barato pero menos flexible.
 
-### 8.5 Tabla de huecos, verificada contra el binario y contra nuestro código
+#### 8.5 Tabla de huecos, verificada contra el binario y contra nuestro código
 
 Leyenda: **real** = hay motor que lo hace; **aproximado** = hay algo que el usuario percibe
 parecido, con otra tecnología; **no existe** = ni está ni se disimula.
@@ -545,22 +563,22 @@ parecido, con otra tecnología; **no existe** = ni está ni se disimula.
 | MediaSession / botones | `PlaybackService` + `MediaButtonReceiver` + notificación | notificación solo mientras se graba | **aproximado** |
 | Auriculares fuera | `AudioBecomingNoisyReceiver` | nada | **no existe** ← P0 |
 
-### 8.6 Lo que el descompilado demuestra que sí podemos cerrar barato
+#### 8.6 Lo que el descompilado demuestra que sí podemos cerrar barato
 
 De las 24 filas, **cinco no necesitan motor**: audio focus, wake lock, pausa al desenchufar,
 MediaSession con notificación y escaneo de `MediaStore`. Son APIs públicas de Android y suman
 más sensación de "app de verdad" que cualquier efecto nuevo. Están en el roadmap como P0.
 
-### 8.7 Lo que no se puede cerrar sin reescribir el motor
+#### 8.7 Lo que no se puede cerrar sin reescribir el motor
 
 Reloj de audio, loops de muestra exacta, stems y DVS. No es cuestión de tiempo: exigen un
 render propio (no `MediaPlayer`) y, en el caso de stems, un modelo entrenado. La comparativa
 lo dice claro en la §2 y no se va a disimular con un botón que no hace nada.
 
 > Regla que se mantiene: si una opción no tiene motor detrás, o no se pone, o se pone y se
-> documenta en `pending-features.md`. Nada de interruptores decorativos.
+> documenta en `replica/ROADMAP.md`. Nada de interruptores decorativos.
 
-### 8.8 Cierre de los huecos baratos (hecho en esta misma sesión)
+#### 8.8 Cierre de los huecos baratos (hecho en esta misma sesión)
 
 De la lista de la §8.6 se cerraron cuatro, todas en `AudioSession.java` (nuevo) más su
 enganche en el bucle de refresco de `MainActivity`:
@@ -582,7 +600,7 @@ roadmap con esta frase exacta: *hace falta un `Service` con
 Con esto la matriz de paridad pasa de 30 a **34 features** y sigue en 100/100, con 12/12 de
 las obligatorias.
 
-### 8.9 Cierre de los huecos de "pegamento" (segunda tanda)
+#### 8.9 Cierre de los huecos de "pegamento" (segunda tanda)
 
 La §8.6 listó seis cosas cerrables sin motor. Las cuatro primeras ya están y las cuatro son
 clases nuevas, cada una con su equivalente exacto en djay:
@@ -594,7 +612,7 @@ clases nuevas, cada una con su equivalente exacto en djay:
 | `AudioDeviceHandler` (128 líneas) | `AudioRoute.java` | `AudioDeviceCallback` sobre `AudioManager`: enseña la salida activa con nombre legible (altavoz, auriculares, Bluetooth, USB, HDMI, dock) y avisa al conectar una nueva |
 | `UsbConnectionManager` (280 líneas) | `UsbAudio.java` | `ACTION_USB_DEVICE_ATTACHED/DETACHED` en runtime y lectura de descriptores: lista los dispositivos y marca las clases audio, HID y MIDI |
 
-#### Lo que se hizo igual, aproximado o no se hizo
+##### Lo que se hizo igual, aproximado o no se hizo
 
 | Pieza | Estado | Detalle |
 |---|---|---|
@@ -609,7 +627,7 @@ Con esto la matriz pasa de 34 a **38 features** y sigue en 100/100, con 12/12 ob
 Lo que sigue sin cerrarse es exactamente lo de la §8.7: reloj de audio, loops de muestra
 exacta, stems, DVS y efectos por muestra. Eso ya no es pegamento: es motor.
 
-### 8.10 Motor de mezcla propio, fase 1 (reimplementación, no copia)
+#### 8.10 Motor de mezcla propio, fase 1 (reimplementación, no copia)
 
 Aquí empieza lo que en djay está dentro de `libdjayApp_arm64-v8a.so`. No se ha copiado
 ni una línea ni un binario: se ha escrito un motor nuevo, en Java, con la API pública de
@@ -661,7 +679,7 @@ saltos, final de pista, archivos corruptos). Todo en JVM, dentro de `e2e\run_all
 Compila, pasa las pruebas de matemática y tiene respaldo automático. El riesgo real
 (chasquidos por *underrun*, latencia, consumo) solo se afina en hardware.
 
-### 8.11 Key lock propio, fase 2 (WSOLA escrito desde cero)
+#### 8.11 Key lock propio, fase 2 (WSOLA escrito desde cero)
 
 La fase 1 cambiaba el tempo remuestreando: la pista iba más rápida, pero la voz
 subía de tono. En djay eso lo resuelve élastique (zplane), un SDK comercial que
@@ -708,3 +726,329 @@ a 0 %, con giro de 0 semitonos, sin clics y sin cortes.
 0,75× y en un barrido de 0,6× a 1,75×; la energía no cae; no hay saltos entre
 muestras; el vaivén de tempo no rompe; el fin de pista y los límites se respetan;
 y un caso de coste de CPU.
+
+---
+
+## Parte 2 — Gap visual y estructural
+
+Fecha: 30/11/2026. Método: capturas reales leídas con OCR de Windows +
+descripción detallada del usuario + volcado de jerarquía de NeuroMix por adb.
+djay dibuja en `SurfaceView`, así que no hay jerarquía Android que extraer.
+**No se copia código ni recursos del original**: solo se comparan estructura,
+etiquetas y comportamiento observable.
+
+> `features.csv` marca 100 % de paridad **funcional**, pero no mide paridad
+> visual ni estructural. Este documento cubre exactamente lo que falta ahí.
+
+### Verificación en vivo (segunda pasada, 30/11)
+
+djay ya no crashea. Capturas reales con OCR **con coordenadas** (mejoré
+`tools/ocr.ps1` para leer `OcrWord.BoundingRect`). Mapa medido:
+
+| Pantalla | Textos y posiciones reales (px sobre 1220×2712) |
+| --- | --- |
+| Principal | `Tap to load` A (300,401), `Tap to load` B (668,401), logo (799,1442), `MIXER v` (541,2269) |
+| Menú | se abre con tap (600,150): `x` (593,182), `Acceso a PRO.` (96,871), `Más de 1000 loops…` (99,926), `REC`/`Configuración` (190,1142), `Más información` (786,928) |
+| Ajustes | `configuración` (164,173), `Mi djay` (219,374), `Volumen Principal` (60,555), `Pre-Cueing` (63,796), `Salida Split` (61,918), secciones `General` (170,1285), `Sonido` (169,1428), `Automix` (168,1574), `Biblioteca` (171,1716), `Avanzado` (168,1860), `Dispositivos MIDI` (171,2006), `Ayuda Online` (168,2292), `Foro` (171,2438), `Escuela djay` (171,2580) |
+| Automix | `Transición Automático` (96,557) / `Manual` (498,783), `Duración` (63,693) + `2 barras` (536,891), `Ajustar tempo Automático` (97,1136), `Área de reproducción` (60,1293), `Punto de inicio` (63,1418), `Punto final` (63,1613) con `Manual` (498,1701), `Usar punto de inicio y punto final…` (63,1814), `Tiempo máximo de reproducción` (61,1910), `Usar orden aleatorio` (63,2150), `Repetir` (63,2246) |
+| Mixer expandido | `FX Crossfader FX` (195,918), `X Fundido` (243,1098), `Filter` (327,1236), `Mezcla de tempo` (195,1605), `Mezclar ahora` (518,1763), `2 barras` (537,1880), `R PRO` (876,1370) |
+
+Correcciones a la pasada anterior: la X del paywall está en **(69,177)**,
+arriba *izquierda* (no derecha), y el menú se abre en **(600,150)**, arriba
+*centro*. También: djay tenía `READ_MEDIA_AUDIO`, `READ_EXTERNAL_STORAGE`,
+`WRITE_EXTERNAL_STORAGE` y `POST_NOTIFICATIONS` **denegados**; los concedí por
+adb, aun así la biblioteca no abrió (sin archivos de audio / modo limitado).
+El paywall PRO aparece al arrancar y se cierra con esa X.
+
+---
+
+### 1. Navegación y esqueleto
+
+| djay | NeuroMix | Gap |
+| --- | --- | --- |
+| Un único botón circular para abrir menú modal con tarjetas STARTER / CLASSIC / AUTOMIX + banner PRO + accesos REC / Configuración / MIDI / brillo | Fila horizontal de 7 chips (STARTER, CLASSIC, AUTOMIX, BIBLIOTECA, FX, REC, AJUSTES), sin menú modal | Estructura de navegación distinta. Falta menú de acceso rápido y control de brillo. |
+| Sin barra de navegación de Android (inmersivo) | Barra de 3 botones visible | Activar `SYSTEM_UI_FLAG_IMMERSIVE_STICKY` para acercarse. |
+| Título de sección centrado ("Automix", "Configuración", "Canciones") | Cabecera fija "NEUROMIX // IA LOCAL" + chip de contexto | Aceptable como identidad propia, pero la jerarquía visual es más plana. |
+
+### 2. Vista de decks / consola
+
+| djay | NeuroMix | Gap |
+| --- | --- | --- |
+| Dos platos **grandes** lado a lado que dominan la pantalla; encima artista + título + tiempo restante (`-02:23`) | Plato de 84 px en modo compacto, letra A/B, texto "sin pista" debajo | Plato demasiado pequeño y sin metadatos de pista cargada. |
+| Pestañas `1 | Mix | 2` bajo los platos (Mix activo en azul) | No existen; los modos STARTER/CLASSIC son pantallas separadas | Falta alternar deck único / mezcla dentro de la misma vista. |
+| Botones `SYNC` y `SET` por deck | `SYNC BPM` global en ASISTENTE IA; no hay `SET` | Falta marcar punto cue/loop por deck y SYNC por deck. |
+| BPM con decimal y pitch (`130.0`, `65.0  -22.6%`) | `BPM --`, botones `-`/`+` sin lectura numérica del pitch | Mostrar BPM con un decimal y % de pitch en tiempo real. |
+| Forma de onda **multicolor** con números de compás (51, 52) y marcas rojas | Onda gris de energía, rejilla en el código pero no visible en CLASSIC | Colorear por transitorio y pintar números de compás. |
+| `FX` accesible desde la consola | FX es una pestaña separada | Atajo a FX desde el deck. |
+| Barra inferior `MIXER v` con crossfader | Bloque `MESA · CROSSFADER` a media pantalla | Mover el mixer a una franja inferior fija, estilo consola. |
+
+### 3. Biblioteca
+
+| djay | NeuroMix | Gap |
+| --- | --- | --- |
+| Pestañas inferiores: `Listas | Canciones | Biblioteca | Cola | Historia` (Canciones en naranja) | Chips superiores TODO / FAV / RECIENTES | Falta separar **Cola** e **Historia** como secciones propias con navegación inferior. |
+| Cabecera `190 Canciones`, `7 h 30 min`, selector `Predeterminado` | Sin contador, sin duración total, sin orden configurable | Añadir resumen y selector de orden. |
+| Fila: carátula, título, artista, `130 BPM`, tonalidad (`Ab 01:23`), duración, `⋮` | Fila: carátula con iniciales, título, `BPM · duración`, `⋮` | Ya se acercó; falta **artista** y **tonalidad** (el modelo `Track` no guarda key). |
+
+### 4. Automix
+
+djay (captura 432148) tiene bastante más configuración estructural:
+
+- `Detener Automix` como botón principal azul.
+- **Transición**: `Automático` / `Manual` y duración `< 2 barras >`.
+- **Ajustar tempo**: `Automático`.
+- **Área de reproducción**: Punto de inicio y Punto final, cada uno `Automático`/`Manual`.
+- Checkbox `Usar punto de inicio y punto final si están disponibles`.
+- `Tiempo máximo de reproducción`, `Reproducción`, `Usar orden aleatorio`, `Repetir`.
+
+NeuroMix cubre estilos de transición, beats, shuffle/repeat y tope de canción, pero:
+
+- No hay selectores `Automático/Manual` por parámetro.
+- No hay **puntos de inicio/final** configurables en la UI (el código sí tiene marcadores).
+- La duración se elige en estilos propios, no en compases con `< >`.
+
+### 5. Ajustes
+
+| djay (432152) | NeuroMix | Gap |
+| --- | --- | --- |
+| `Mi djay` | — | Falta bloque de perfil local. |
+| `Volumen Principal` con deslizador | — | Falta ganancia maestra. |
+| `Pre-Cueing` y `Salida Split` (toggle con explicación) | — | Faltan ambas opciones de audio. |
+| Secciones `General`, `Sonido`, `Automix`, `Biblioteca`, `Avanzado`, `Dispositivos MIDI`, `Ayuda Online`, `Foro`, `Escuela` | Ajustes en una sola lista plana: tempo, curva, MIDI, reset, Analizar todo | Falta agrupar en secciones y añadir ayuda. |
+
+### 6. Identidad visual
+
+- djay: acento **azul** para activos, **naranja** para Canciones, tarjetas de modo de colores. NeuroMix: acento verde Monet en todo → menos jerarquía de estado.
+- Plato de djay con arte de portada; NeuroMix genera carátula con iniciales (propio, bien, pero más simple).
+- Tipografía y espaciado de djay más densos; NeuroMix usa tarjetas con más padding.
+
+---
+
+### Backlog sugerido (para seguirle)
+
+#### P0 — impacto visual inmediato
+1. `DeckView.java`: plato grande cuando hay pista, con artista/título/tiempo restante sobre el plato.
+2. `DeckView.java`: BPM con decimal + `% pitch`; `SYNC` y `SET` por deck.
+3. `WaveformView.java`: colores por energía + números de compás visibles.
+4. `MainActivity.java`: pestañas `1 | Mix | 2` y franja `MIXER` inferior fija.
+
+#### P1 — estructura que falta
+5. `Library.java` / `Track.java`: campo `key` (tonalidad) y artista; cabecera con nº canciones y duración total; selector de orden.
+6. `MainActivity.java`: pestañas inferiores `Listas | Canciones | Biblioteca | Cola | Historia`.
+7. Automix: selectores Automático/Manual y puntos inicio/final en la UI, duración en compases con `< >`.
+8. Ajustes: Volumen Principal, Pre-Cueing, Salida Split y agrupación por secciones.
+
+#### P2 — pulido
+9. Menú modal con tarjetas de modo + accesos rápidos + brillo.
+10. Modo inmersivo (sin barra de 3 botones).
+11. Acento por estado (azul activo / naranja biblioteca) sin perder Monet.
+
+#### Fuera de alcance (clean-room)
+Contenido licenciado, Neural Mix, paywalls PRO, nube/perfiles del fabricante,
+logo/tipografía/recursos originales.
+
+---
+
+## Parte 3 — Recon map: pantallas y flujo
+
+Scope: flujo DJ completo que ya existe (Automix + biblioteca/cola) más lo que
+falta para cerrar el APK (FX/Pads, REC y pantalla de ajustes).
+For: uso personal, app propia `com.neuromix.ai` (clean-room).
+Date: 2026-11-29
+
+### Sources
+
+| # | source | URL | notes |
+| --- | --- | --- | --- |
+| 1 | store listing (djay free) | https://play.google.com/store/apps/details?id=com.algoriddim.djay_free | descripción pública, capturas, versión 5.6.8 |
+| 2 | sitio del fabricante | https://www.algoriddim.com/djay-android | posicionamiento y características públicas |
+| 3 | APK de referencia (entregado por el usuario) | local: `djay.ver.5.6.8.build.66492.apk` | solo manifiesto, strings localizadas y símbolos ya leídos antes de adoptar esta skill; **no se vuelve a descompilar** |
+| 4 | mapa propio ya escrito | `replica/build-log.md` | traducción de comportamiento a código propio |
+
+> Nota de alcance: las skills de este pack no leen código privado, ni saltan
+> paywalls ni copian assets. Todo lo que sigue es observación de comportamiento
+> y diseño propio.
+
+### Core loop
+
+Cargar música, analizarla en el dispositivo y dejar que el Automix encadene pistas
+con transiciones sincronizadas, con una cola que decides tú.
+
+### Screens
+
+| ID | screen | route / how to reach | purpose | key components | states seen |
+| --- | --- | --- | --- | --- | --- |
+| S01 | AUTOMIX (inicial) | chip `AUTOMIX` | iniciar/detener, transición manual, estilo, duración, tempo, offset, UP NEXT | panel Automix, decks compactos, crossfader, `Última acción:` | vacío, analizando, sonando, transicionando, detenido |
+| S02 | BIBLIOTECA / UP NEXT | chip `BIBLIOTECA` o botón `VER BIBLIOTECA` | agregar, filtrar, favoritear, encolar, reordenar, historial | lista de canciones, cola con `▲/▼/✕`, historial, `ALEATORIO`, `REPETIR` | vacío, con pistas, cola vacía, historial vacío |
+| S03 | STARTER | chip `STARTER` | mezcla simple | decks compactos, mixer, ASISTENTE IA | vacío, cargado |
+| S04 | CLASSIC | chip `CLASSIC` | vista detallada con ondas completas | decks extendidos, ondas, mixer, ASISTENTE IA | vacío, cargado, analizado |
+| S05 | Mesa / crossfader | panel compartido en S01/S03/S04 | mezclar A↔B | `SeekBar` 0–100 con curva cos/sen | centro, A, B, animado |
+| S06 | ASISTENTE IA | panel en S03/S04 | ANALIZAR, SYNC BPM, AUTO MIX, DROP, beats | botones acción, `aiStatus` | sin análisis, analizando, listo, error |
+| S07 | Opciones de transición | fila de botones dentro de S01 | elegir estilo/duración/tempo/sync | `styleBtn`, `durationBtn`, `tempoModeBtn`, `syncBtn` | valores ciclados |
+| S08 | FX / Pads | **pendiente** (Fase 3) | efectos en tiempo real y pads | por definir con tokens propios | no implementado |
+| S09 | REC | **pendiente** (Fase 3) | grabar la mezcla | por definir | no implementado |
+| S10 | Ajustes | chip `AJUSTES` | rango tempo, curva crossfader, MIDI, mantenimiento | `tempoRangeBtn`, `curveBtn`, `midiBtn`, `midiStatus` | vacío, conectado, sin dispositivo |
+
+### Flows
+
+```
+F01 Iniciar Automix desde cero
+    S02 -> S01 -> S05
+    happy path clicks: 5  (AGREGAR, elegir canciones, AUTOMIX, INICIAR, oír transición)
+    edge: menos de 2 pistas, análisis aún no listo, cola vacía, permiso URI expirado
+
+F02 Disparar transición manual
+    S01 -> S05 -> S01
+    happy path clicks: 2  (TRANSICIÓN, ver "Deck X al mando")
+    edge: deck sin analizar, crossfader en extremo, estilo FRENO activo
+
+F03 Preparar la siguiente pista
+    S02 -> S01
+    happy path clicks: 3  (+COLA, ▲/▼, ver UP NEXT)
+    edge: repetir con historial, aleatorio eligiendo el mismo tema
+
+F04 Sync BPM + DROP
+    S06 -> S04 -> S05
+    happy path clicks: 3  (ANALIZAR, SYNC BPM, DROP)
+    edge: BPM no fiable, drop fuera de la pista
+
+F05 Cerrar el APK (FX/Pads, REC, ajustes)
+    S08 -> S09 -> S10
+    happy path clicks: por definir
+    edge: grabación sin permiso, ajustes sin aplicación en caliente
+
+F06 Control MIDI genérico
+    S10 -> S01/S05
+    happy path clicks: 2 (MIDI CONECTAR, mover nota/CC)
+    edge: sin dispositivo, Bluetooth sin permiso, desconexión en caliente
+```
+
+### Components
+
+| component | variants | states | used on |
+| --- | --- | --- | --- |
+| ActionButton (`action()`) | normal, activo (`highlight`) | default, selected | S01, S02, S06 |
+| DeckView | compact, classic | sin pista, cargado, analizado, sonando, pausado | S01, S03, S04 |
+| WaveformView + marcadores | onda, head, start/end/transición | sin datos, analizado, reproduciendo | S01, S04 |
+| PlatterView | A, B | quieto, girando | todos los decks |
+| SeekBar | tempo 70–130, beats 4–32, cross 0–100, offset 0–15 | idle, dragging | S01, S05, S06 |
+| StatusText | `autoStatus`, `aiStatus`, `lastAction` | idle, progreso, error, éxito | S01, S06 |
+| TrackRow | biblioteca, cola, historial | favorite/no favorite, en cola/fuera | S02 |
+| UpNextCard | siguiente + N en cola | vacío, con pista | S01 |
+
+### Inferred data model
+
+```
+Track  uri, name, addedAt, analysis (bpm, durationSec, dropSec, envelope), favorite
+       evidence: S02 rows, S01 UP NEXT, S06 análisis
+       confidence: high
+Library  songs[Track], queue[Track], history[Track], shuffle, repeat
+       evidence: S02 (cola, historial), F01, F03
+       confidence: high
+AnalysisResult  bpm, durationSec, dropSec, envelope[], linearEnergy()
+       evidence: AudioAnalyzer.java propio + S06
+       confidence: high
+PlaybackState  deckId, positionSec, tempoPercent, crossProgress, autoGain
+       evidence: AutomixController.Host, S05
+       confidence: high
+TransitionConfig  style, duration, tempoMode, autoSync, startBeforeEnd, beats
+       evidence: S07 y replica/build-log.md
+       confidence: high
+```
+
+Relationships: `Library 1-n Track`; `Track 1-1 AnalysisResult`;
+`AutomixController 1-2 DeckView`; `DeckView 1-1 Track`.
+
+### Feature matrix
+
+See `features.csv`. Must: 11, should: 9, could: 5, skip: 5.
+
+### Out of scope (cannot or should not be cloned)
+
+- Catálogo musical, Beatport/Apple Music y cualquier contenido licenciado.
+- Efectos Neural Mix y modelos propietarios del original (sin source ni API pública).
+- Premium, licencias, compras in-app y saltos de paywall.
+- Red social, nube, perfiles y datos que pertenecen al fabricante.
+- Logo, Tipografía, textos y recursos visuales del original: se reemplazan por propios.
+- Controladores MIDI específicos y sus mapas propietarios; solo se acepta un
+  mapa genérico de notas/CC con `android.media.midi` (sin dispositivo de prueba).
+
+### Size
+
+Screens 10 (10 implementadas, REC parcial), flows 6, entities 5.
+Hard parts: análisis de audio en `MediaCodec`, transiciones con tempo/gain,
+persistencia de URIs, grabación sin Service de primer plano, curvas de crossfader.
+Size: **M** (el core ya existe; falta cerrar FX/REC/ajustes y pulir).
+
+Next step: `/replica-architect`.
+
+---
+
+## Parte 4 — Cómo se mide la paridad
+
+Fecha: 2026-11-29. Datos: `features.csv`, `replica/build-log.md`, `replica/build-log.md`.
+
+### Resultado
+
+| Métrica | Valor | Comentario |
+| --- | --- | --- |
+| **Feature score** | **100 / 100** | `python parity.py replica/features.csv` |
+| Must-haves | **11 / 11** | ninguno bloquea |
+| Should | 11 yes | REC con WAV real en API 29+ |
+| Could | 5 yes | estilos extra, tope de canción, drag, onda y carátula |
+| Layout score | **no medido** | sin capturas del original ni dispositivo para generar las del clon |
+| Pruebas JVM | 22 / 22 | `AutomixLogicTest` |
+| Checks estáticos | 31 / 31 | `contract_checks.py` |
+| Bugs abiertos S1/S2 | 0 / 0 | BUG-01 (S2) corregido |
+
+Todas las áreas puntúan 100 %: decks, analysis, transport, mixer, automix,
+library, theme, ux, fx, recording, settings y control.
+
+### Qué se cerró en esta ronda
+
+1. **[should] REC con mixdown real**: `RecService` captura solo el UID de la app
+   con `MediaProjection` + `AudioPlaybackCaptureConfiguration` y escribe WAV.
+   API < 29 cae a registro de sesión con marca de tiempo.
+2. **[could] Backspin / Reverse / Random**: diez estilos reales. Backspin hace
+   vaivén de tempo, Reverse hace scrubbing hacia atrás (MediaPlayer no invierte
+   PCM) y Aleatorio elige uno de los nueve estilos por transición.
+3. **[could] Duración máxima de canción**: sin límite / 3 / 4 / 5 / 6 min, en
+   AJUSTES y persistido en `SharedPreferences`.
+4. **Rediseño visual**: fondo grafito neutro con acentos Monet dosificados,
+   safe area, AUTOMIX dedicado con Now Playing, mini-player en BIBLIOTECA,
+   chips + menú de overflow y drag real en la cola.
+5. **CLASSIC**: onda coloreada por energía/transitorios, rejilla de compases,
+   marcador de drop y carátula generada en el plato.
+
+### Diferencias de comportamiento
+
+| Flujo | Original | Clone | Decisión |
+| --- | --- | --- | --- |
+| F01 carga musical | catálogo/Beatport/nube | archivos locales del usuario con URI persistente | **mantener** (contenido licenciado fuera de alcance) |
+| F01 tema visual | Qt/QML propio | Android Views + grafito y acentos Monet | **mantener** (misma función, sistema propio) |
+| F02 estilos | backspin/reverse/random incluidos | 10 estilos propios (reverse = scrubbing) | **mantener** (sin PCM invertido en MediaPlayer) |
+| F02 DETENER a media transición | — | antes dejaba dos decks sonando; corregido en BUG-01 | **arreglado** |
+| F03 reordenar cola | arrastrar | arrastrar (drag real) | **paridad** |
+| F04 tempo | rango fijo | 4 rangos configurables y persistentes | **mejora propia** |
+| F04 Neural Mix | modelos/procesado propietario | BASS/EQ/REVERB públicos de Android | **mantener** (sin fuente ni API pública) |
+| F05 REC | exporta audio | WAV del UID de la app + registro copiable | **paridad funcional** |
+| F06 MIDI | mapas de controladores específicos | mapa genérico de notas/CC | **mantener** (sin hardware de prueba) |
+| F06 bt | emparejamiento propio del fabricante | `android.media.midi` + `BLUETOOTH_CONNECT` | **mantener** |
+
+### Veredicto
+
+**shippable** por la regla del skill: must-haves 11/11, score 100 ≥ 80 y
+ningún S1/S2 abierto. Aviso honesto: la paridad es de **función y lógica**, no
+de audio real, MIDI real ni precisión de BPM: no hay dispositivo aquí.
+
+No se persiguió paridad de píxeles: el color y la forma del original son su
+trade dress y se cambian a propósito. Tampoco se copiaron assets, dex, `.so`,
+QML ni textos.
+
+### Top five para la próxima ronda
+
+1. Corrida `replica-test` en dispositivo con pistas y controlador MIDI reales.
+2. Validar el WAV grabado y el consentimiento de `MediaProjection` en API 29+.
+3. Comprobar AudioEffect (BASS/EQ/REVERB) en varios fabricantes.
+4. Medir el acierto de BPM con pistas conocidas.
+5. Ajustar la rejilla de compases si el análisis detecta desfases.

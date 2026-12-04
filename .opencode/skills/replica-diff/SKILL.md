@@ -10,6 +10,12 @@ description: >-
   /replica-test.
 ---
 
+> **En NeuroMix los documentos están consolidados** (ver `AGENTS.md`): estado y
+> plan en `replica/ROADMAP.md`, historia y anexos en `replica/build-log.md`, y
+> djay de referencia en `replica/djay-referencia.md`. Guarda ahí lo que
+> produzcas; no crees `recon.md`, `architecture.md`, `test-plan.md`, `bugs.md`,
+> `parity.md`, `COMPARATIVA_DJAY.md`, `GAP_DJAY.md` ni similares.
+
 # replica-diff
 
 Two tools in this folder, both standard-library Python, no installs:
