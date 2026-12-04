@@ -245,6 +245,24 @@ final class MixEngine {
         return s.pcm.positionMs() / 1000.0;
     }
 
+    /** Bucle en segundos de la fuente. {@code end <= start} lo quita. */
+    void setLoop(int slot, double startSec, double endSec) {
+        Slot s = slot(slot);
+        if (s == null || s.pcm == null) return;
+        if (endSec > startSec) s.pcm.setLoopSec(startSec, endSec);
+        else s.pcm.clearLoop();
+    }
+
+    void clearLoop(int slot) {
+        Slot s = slot(slot);
+        if (s != null && s.pcm != null) s.pcm.clearLoop();
+    }
+
+    boolean hasLoop(int slot) {
+        Slot s = slot(slot);
+        return s != null && s.pcm != null && s.pcm.hasLoop();
+    }
+
     /** 1.0 = velocidad normal. 0.92 = -8 % (más lento y más grave). */
     void setStep(int slot, double step) {
         Slot s = slot(slot);

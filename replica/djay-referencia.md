@@ -101,30 +101,29 @@ Android Views (Java puro, todo programático)
 | Aspecto | djay | NeuroMix |
 |---|---|---|
 | UI | Qt6 + QML compilado AOT | Android Views programáticas |
-| Motor | secuenciador propio con reloj de beats | un `MediaPlayer` por deck |
-| Posición | beats (`double`) + reloj global | segundos (`int` ms) |
-| Time-stretch | élastique Pro (zplane) | `PlaybackParams.setSpeed` (resample) |
-| Key lock | real, independiente del tempo | **no**: al cambiar tempo cambia el pitch |
-| Latencia | AAudio con compensación explícita | `MediaPlayer` (300–800 ms típico) |
-| Sync | beat-accurate con intervalo configurable | alinea posición + ajusta % tempo |
-| Loops | sin hueco, cuantizados por reloj | por `seek` + ticker |
-| FX | Sugar Bytes Turnado (30+ unidades) | 3 toggles: BassBoost / Equalizer / PresetReverb |
+| Motor | secuenciador propio con reloj de beats | motor propio: un `AudioTrack` + un hilo (`MixEngine`); `MediaPlayer` por deck solo como respaldo |
+| Posición | beats (`double`) + reloj global | segundos + rejilla `BeatGrid`; las decisiones musicales van por `audibleSec()` |
+| Time-stretch | élastique Pro (zplane) | WSOLA propio a 44,1 kHz (`Wsola`) |
+| Key lock | real, independiente del tempo | WSOLA con key lock (ventana larga + protección de ataques) |
+| Latencia | AAudio con compensación explícita | `AudioTrack` con la latencia declarada compensada; 300–800 ms solo si cae a `MediaPlayer` |
+| Sync | beat-accurate con intervalo configurable | alinea fase por rejilla + BPM (`syncBeats`), sin intervalo configurable |
+| Loops | sin hueco, cuantizados por reloj | por muestra en `PcmTrack.render()`, cuantizados por rejilla; con `MediaPlayer`, polling a 20 ms |
+| FX | Sugar Bytes Turnado (30+ unidades) | cadena propia: EQ de 3 bandas con biquads, filtro paso bajo, BASS y reverb Schroeder |
 | Stems | modelo neuronal propio | no existe (sustituido por simulación de UI) |
-| Análisis BPM | red neuronal (DeepBeatTracker) | autocorrelación sobre envolvente |
+| Análisis BPM | red neuronal (DeepBeatTracker) | autocorrelación sobre envolvente + rejilla con fase |
 | Detección de cortes | modelo TFLite | umbral de energía |
 | Tonalidad | `ARKeyDetector` | correlación de croma con perfiles |
-| Salida | oboe | `MediaPlayer` del sistema |
+| Salida | oboe | `AudioTrack` propio; `MediaPlayer` del sistema como respaldo |
 
 #### Qué implica en la práctica
 
-1. **El sync de NeuroMix no puede ser perfecto**: `MediaPlayer` no expone la posición de
-   renderizado, así que el alineado se hace por `seek` y siempre queda un margen audible.
-   djay lo hace dentro de su propio reloj, muestra a muestra.
-2. **No hay key lock**: subir 6 % el tempo sube el pitch. djay lo mantiene. Esto es lo más
-   visible en una sesión larga.
-3. **Los FX son de sistema, no de cadena propia**: `BassBoost`/`Equalizer`/`PresetReverb` son
-   efectos de Android atados al `audioSessionId` de cada `MediaPlayer`. No se pueden poner en
-   serie, ni modular, ni automatizar por beat, y el orden no se controla.
+1. **El sync ya va por rejilla**: el deck que pulsas se ajusta al otro con la fase del
+   primer beat y `audibleSec()`. No es sample-accurate como el reloj de djay, pero el
+   error queda en milisegundos y no en “medio beat”.
+2. **Key lock es propio y real**: subir el tempo no cambia el pitch; el coste es el
+   rizado del WSOLA en material muy tonal, ya medido en la fase 2.
+3. **Los FX son de cadena propia** desde la 1.4: biquads y reverb propios en el motor.
+   No hay 30 unidades ni automatización por beat: eso es §3.4 del ROADMAP.
 4. **El análisis es heurístico**: acierta en música de pulso claro (house, techno, pop 4/4) y
    falla en breaks, jazz, material con swing fuerte o intros largas. El modelo de djay no falla
    ahí.
@@ -138,8 +137,8 @@ Android Views (Java puro, todo programático)
 | Función de djay | Por qué no | Qué hace NeuroMix |
 |---|---|---|
 | Neural Mix (stems) | modelo neuronal propietario cifrado (patente) | interfaz equivalente con EQ de 3 bandas; documentado como simulación |
-| élastique Pro V3 | licencia comercial de zplane | `PlaybackParams` (resample); sin key lock |
-| Sugar Bytes Turnado | licencia comercial | efectos de sistema de Android |
+| élastique Pro V3 | licencia comercial de zplane | `Wsola` propio; el estirado es bueno pero no iguala a élastique en material tonal extremo |
+| Sugar Bytes Turnado | licencia comercial | cadena propia de EQ/filtro/reverb; los FX nuevos se escriben desde cero (§3.4) |
 | DeepBeatTracker | modelo TFLite propietario | autocorrelación + filtro paso alto |
 | Detector de cortes | modelo TFLite propietario | umbral de energía sobre envolvente |
 | Pre-cueing real | requiere 2 salidas simultáneas (Android no da) | descartado explícitamente |
@@ -160,19 +159,19 @@ Leyenda: ✅ real y equivalente · 🟡 parcial o aproximado · ❌ no existe.
 |---|---|---|---|
 | Cargar pista | MediaCodec a buffer propio | `MediaPlayer` | 🟡 |
 | Play / pausa | transporte del reloj | `MediaPlayer.start/pause` | ✅ |
-| Cue points | hasta **16** por deck, con nombre y color | **1** (`cueSec`) | 🟡 |
+| Cue points | hasta **16** por deck, con nombre y color | **8** por deck, cuantizados y persistidos por pista | 🟡 |
 | Auto-play al cue | sí | sí (setting) | ✅ |
-| Loop | auto, manual, grid, pad, bounce, guardados (1–8) | **no existe** | ❌ |
-| Beat jump | 1/2 … 32 beats | no | ❌ |
+| Loop | auto, manual, grid, pad, bounce, guardados (1–8) | auto 1–32 beats y manual in/out, por muestra y pintado en la onda; sin bounce ni guardados | 🟡 |
+| Beat jump | 1/2 … 32 beats | 1 / 2 / 4 / 8 / 16 beats, con quantize | 🟡 |
 | Slip mode | sí | no | ❌ |
 | Pitch bend / jog | sí, con inercia | plato solo visual | ❌ |
 | Scratch / vinilo | sí | no | ❌ |
-| Key lock | élastique, real | no | ❌ |
+| Key lock | élastique, real | WSOLA propio, real | ✅ |
 | Cambio de tonalidad | ± semitonos, con match por quinta | no | ❌ |
 | Tempo fader | ±8 % a ±75 %, configurable | sí, rango configurable | ✅ |
-| Sync | beat sync sample-accurate + intervalo | alinea posición y ajusta % | 🟡 |
+| Sync | beat sync sample-accurate + intervalo | alinea fase por rejilla y ajusta % | 🟡 |
 | Editar BPM / beatgrid | sí, manual y por tapping | no | ❌ |
-| Waveform | multi-modo, color por espectro, beatgrid encima | onda por energía + rejilla | 🟡 |
+| Waveform | multi-modo, color por espectro, beatgrid encima | onda por energía + rejilla con fase + cues/loop | 🟡 |
 | Medidor de fase | sí | no | ❌ |
 
 #### 3.2 Mixer
@@ -181,8 +180,8 @@ Leyenda: ✅ real y equivalente · 🟡 parcial o aproximado · ❌ no existe.
 |---|---|---|---|
 | Crossfader | 5 curvas (Default/Linear/Constant Power/Dipped/Cut) | 3 curvas | 🟡 |
 | Line faders | curva configurable | curva configurable | ✅ |
-| EQ | 3 bandas Classic (−24…+6 dB, 3300/1000/264 Hz) o Isolator (kill en 275 Hz / 275–5000 Hz / 5000+ Hz) | `android.media.audiofx.Equalizer` (5 bandas fijas del dispositivo) | 🟡 |
-| Filtro | multimodo con resonancia Baja/Media/Alta | intensidad de `BassBoost` | 🟡 |
+| EQ | 3 bandas Classic (−24…+6 dB, 3300/1000/264 Hz) o Isolator (kill en 275 Hz / 275–5000 Hz / 5000+ Hz) | 3 bandas propias con biquads (120/1000/8000 Hz) + realce BASS | 🟡 |
+| Filtro | multimodo con resonancia Baja/Media/Alta | paso bajo propio con barrido de intensidad; sin multimodo | 🟡 |
 | Gain / trim por canal | sí, con Auto Gain | volumen + auto gain | ✅ |
 | VU meters | sí, por canal y master | no | ❌ |
 | Headroom de salida | 0 / −6 / −9 / −12 / −24 dB | factor lineal aplicado al volumen | 🟡 |

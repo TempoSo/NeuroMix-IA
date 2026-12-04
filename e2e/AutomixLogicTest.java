@@ -47,6 +47,7 @@ public final class AutomixLogicTest {
         public boolean decksReady() { return decksReady; }
         public boolean isPlaying(String id) { return playing.contains(id); }
         public double positionSec(String id) { return get(position, id); }
+        public double audibleSec(String id) { return get(position, id); }
         public double durationSec(String id) { return get(duration, id); }
         public double baseBpm(String id) { return get(baseBpm, id); }
         public double currentBpm(String id) { return get(currentBpm, id); }

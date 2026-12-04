@@ -29,6 +29,10 @@ final class AudioAnalyzer {
         double[] beats;
         // Fase del beat (0..1): posición dentro del compás del primer beat.
         double beatPhase;
+        // Rejilla rigida derivada del BPM y de la fase; null si no hay BPM.
+        BeatGrid grid;
+        // Segundos del primer beat de la rejilla (lo unico que hace falta cachear).
+        double beatOffset;
         // Onset strength por frame (para visualización).
         float[] onset;
         // Tonalidad detectada (ej: "C maj", "A min").
@@ -56,9 +60,9 @@ final class AudioAnalyzer {
     /** ~15 min a 44.1 kHz. Suficiente para un set largo sin agotar memoria. */
     private static final int MAX_FULL_POINTS = 20000;
 
-    /** Clave de caché basada en la URI. */
+    /** Clave de caché basada en la URI. v2 guarda la fase de la rejilla. */
     private static String cacheKey(Uri uri) {
-        return "analysis_" + uri.toString().hashCode();
+        return "analysis_v2_" + uri.toString().hashCode();
     }
 
     /** Intenta cargar el análisis desde caché. */
@@ -78,6 +82,15 @@ final class AudioAnalyzer {
             r.deep = prefs.getBoolean(key + "_deep", false);
             r.barEnergy = decodeBars(prefs.getString(key + "_bars", ""));
             r.durationBars = r.barEnergy == null ? 0 : r.barEnergy.length;
+            // Rejilla de beats: con la fase basta para reconstruirla entera sin
+            // volver a decodificar el archivo. Las caches viejas no la tienen.
+            float offset = prefs.getFloat(key + "_beat", Float.NaN);
+            if (!Float.isNaN(offset) && r.bpm > 0) {
+                r.beatOffset = offset;
+                r.grid = BeatGrid.of(r.bpm, offset, r.durationSec);
+                r.beats = gridBeats(r.grid);
+                r.beatPhase = r.grid == null ? 0 : r.grid.firstBeat / r.grid.beatSec;
+            }
             return r;
         } catch (Exception ignored) {
             return null;
@@ -95,6 +108,9 @@ final class AudioAnalyzer {
                 .putFloat(key + "_energy", (float) r.energyDb)
                 .putFloat(key + "_dur", (float) r.durationSec)
                 .putInt(key + "_sr", r.sampleRate);
+        if (r.grid != null) {
+            ed.putFloat(key + "_beat", (float) r.grid.firstBeat);
+        }
         // Una pasada rapida no puede pisar el mapa completo ya guardado.
         if (r.deep || !hadDeep) {
             String bars = encodeBars(r.barEnergy);
@@ -128,13 +144,42 @@ final class AudioAnalyzer {
     }
 
     /**
+     * Reconstruye la lista de beats desde la rejilla. La cache solo guarda la
+     * fase; esto la convierte en lo que espera el resto de la app (sync,
+     * Automix y onda) sin tocar el archivo.
+     */
+    private static double[] gridBeats(BeatGrid grid) {
+        if (grid == null || !(grid.durationSec > 0) || !(grid.beatSec > 0)) return null;
+        int count = (int) Math.floor(grid.durationSec / grid.beatSec) + 1;
+        if (count < 1 || count > 2_000_000) return null;
+        double[] out = new double[count];
+        int used = 0;
+        for (int i = 0; i < count; i++) {
+            double t = grid.secAtBeat(i);
+            if (t > grid.durationSec) break;
+            out[used++] = t;
+        }
+        if (used == count) return out;
+        double[] trimmed = new double[used];
+        System.arraycopy(out, 0, trimmed, 0, used);
+        return trimmed;
+    }
+
+    /**
      * Completa un resultado que viene de la biblioteca (solo BPM y tonalidad)
      * con el mapa de compases que si se llego a guardar en una pasada profunda.
      */
     static void attachDeep(Context ctx, Result r, Uri uri) {
-        if (r == null || uri == null || r.deep) return;
+        if (r == null || uri == null) return;
         Result cached = getCachedResult(ctx, uri);
-        if (cached == null || !cached.deep || cached.barEnergy == null) return;
+        if (cached == null) return;
+        if (r.grid == null && cached.grid != null) {
+            r.grid = cached.grid;
+            r.beatOffset = cached.beatOffset;
+            r.beats = cached.beats;
+            r.beatPhase = cached.beatPhase;
+        }
+        if (r.deep || !cached.deep || cached.barEnergy == null) return;
         r.barEnergy = cached.barEnergy;
         r.durationBars = cached.durationBars;
         r.deep = true;
@@ -325,8 +370,10 @@ final class AudioAnalyzer {
             r.key = key;
             r.introSec = introSec;
             r.outroSec = outroSec;
-            // Fase del beat: posición del primer beat dentro del compás.
-            r.beatPhase = beats.length > 0 ? (beats[0] % (60.0 / bpm)) / (60.0 / bpm) : 0;
+            // Rejilla rigida: BPM + fase ajustada a todos los beats detectados.
+            r.grid = BeatGrid.fromBeats(bpm, beats, r.durationSec);
+            r.beatOffset = r.grid == null ? 0 : r.grid.firstBeat;
+            r.beatPhase = r.grid == null ? 0 : r.grid.firstBeat / r.grid.beatSec;
             r.barEnergy = barEnergy(envelope, secondsPerPoint, bpm, r.durationSec);
             r.durationBars = r.barEnergy == null ? 0 : r.barEnergy.length;
             r.deep = deep;

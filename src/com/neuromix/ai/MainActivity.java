@@ -5691,11 +5691,9 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
 
         deck.setTempoPercent(pct);
 
-        // Sync real: alinear beats además de BPM.
-
-        automix.syncBeats(deck.id.equals("A") ? "A" : "B",
-
-                deck.id.equals("A") ? "B" : "A");
+        // Sync real: alinear beats además de BPM. El deck que suena como
+        // referencia es el OTRO; el que acaba de pulsar SYNC es el que se ajusta.
+        automix.syncBeats(other.id, deck.id);
 
         status(String.format("SYNC deck %s: %.1f → %.1f BPM (%+d%%)",
 
@@ -5709,11 +5707,12 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
 
     public void onSetCue(DeckView deck) {
 
-        double pos = deck.positionSec();
+        double pos = deck.quantizedSec(deck.audibleSec());
 
         deck.setCueSec(pos);
 
-        status("Punto CUE deck " + deck.id + " en " + clock(pos));
+        status("Punto CUE deck " + deck.id + " en " + clock(pos)
+                + (deck.quantizeEnabled() ? " · cuantizado" : ""));
 
     }
 
@@ -5892,6 +5891,8 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
     public boolean isPlaying(String id) { return deck(id).isPlaying(); }
 
     public double positionSec(String id) { return deck(id).positionSec(); }
+
+    public double audibleSec(String id) { return deck(id).audibleSec(); }
 
     public double durationSec(String id) { return deck(id).durationSec(); }
 

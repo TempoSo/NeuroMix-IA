@@ -43,12 +43,12 @@ después, en la 1.5.
 | **2.2** | Rizado a la frecuencia de hop: solape del 75 % | **hecho** (1.2.2) | medida en música real |
 | **2.3** | Vocoder de fase como sustituto del WSOLA | **cerrado, no se porta** | kit 01–05 + 1–1,6 dB peor de media |
 | **3** | Biquads propios: EQ de 3 bandas, filtro y reverb | **hecho** (1.5, verificado de oído en la 1.6) | `FxChainTest` 30 casos |
-| **4** | **Reloj de beats único: loops y cues por muestra** | **PENDIENTE (siguiente)** | — |
-| **5** | **Master: mono real, limitador y margen de salida** | **PENDIENTE** | — |
+| **4** | Reloj de beats único: loops y cues por muestra | **hecho** (2.0, verificado en emulador) | `BeatGridTest` 46, `HotCuesTest` 28 |
+| **5** | **Master: mono real, limitador y margen de salida** | **PENDIENTE (siguiente)** | — |
 | **4.1** | Núcleo DJ de planes en JSON (`com.neuromix.dj`) | **fuera de NeuroMix** (1.8): movido a `..\nexo-integracion\` | la app no lo usa |
 
-**Respuesta corta:** el motor **no está completo**. Están hechas las fases 0–3;
-faltan la 4 (loops, cues y rejilla) y la 5 (mono/limitador).
+**Respuesta corta:** el motor ya tiene las fases 0–4; queda la 5
+(mono/limitador) y el repaso de paridad barata (§3.3).
 
 Fase 2.3 cerrada con la escucha del usuario delante: a 0,8× WSOLA y vocoder casi
 iguales, a 1,2× el WSOLA suena mejor, y la medida ya decía que el vocoder pierde
@@ -101,24 +101,33 @@ no existía (`ENOENT`). Ahora:
 
 ## 3. Plan de trabajo (casillas)
 
-### 3.1 Fase 4 — reloj de beats, loops y cues (SIGUIENTE)
+### 3.1 Fase 4 — reloj de beats, loops y cues (hecha en 2.0)
 
 Necesita la fase 3 hecha para que la transición de un loop no cambie el color.
 Es lo que más separa a un DJ de verdad de una app que reproduce.
 
-- [ ] `BeatGrid` puro: BPM + fase del primer beat + compás (`nearestBeat`,
-      `barAt`, `beatsBetween`).
-- [ ] Guardar `beatOffset` en el análisis y en la caché, sin redecodificar.
-- [ ] Quantize: 1/4, 1/2, 1 beat y 1 compás.
-- [ ] Beat jump ±1 / 2 / 4 / 8 / 16 beats.
-- [ ] 8 hot cues por deck, persistidos por pista (URI + muestra), con pads.
-- [ ] Loops: in/out por muestra, auto-loop 1/2/1/4/8 beats, loop roll y pintado
-      en la onda; salir al pasar.
-- [ ] Sync por rejilla (fase, no solo BPM) y Automix que entra al compás.
+- [x] `BeatGrid` puro: BPM + fase del primer beat + compás (`nearestBeat`,
+      `barAt`, `beatsBetween`). 46 casos en `BeatGridTest`.
+- [x] Guardar `beatOffset` en el análisis y en la caché (clave v2), sin
+      redecodificar.
+- [x] Quantize 1/4, 1/2, 1 beat y 1 compás: toque corto enciende/apaga, toque
+      largo cambia la división. Persistido en `neuromix_settings`.
+- [x] Beat jump ±1 / 2 / 4 / 8 / 16 beats, con o sin quantize.
+- [x] 8 hot cues por deck, persistidos por pista (URI + muestra), con pads;
+      toque en vacío guarda, en ocupado salta, mantener pulsado borra.
+      28 casos en `HotCuesTest`.
+- [x] Loops in/out por muestra en `PcmTrack.render()` (trocea el bloque y salta
+      a `loopStart`), auto-loop 1/2/4/8/16/32 beats y pintado de la zona en la
+      onda. El polling a 20 ms queda solo como plan B para `MediaPlayer`.
+      **Falta:** loop roll y loops guardados 1–8 (van con §3.4).
+- [x] Sync por rejilla (fase, no solo BPM); `AutomixController` entra por
+      `audibleSec()`.
 - [ ] Ajustes que se activan con esto: `adv_loop_quantize`, `adv_loop_save`,
       `adv_loop_start`, `adv_loop_exit`, `gen_cue`, `gen_loop`,
-      `adv_cue_autoplay`.
-- [ ] Verificación en móvil con Corazón Herido (141 BPM · 7A) + logcat.
+      `adv_cue_autoplay`. Siguen guardando su valor; se enganchan en §3.3/§3.4.
+- [ ] Verificación en móvil real con Corazón Herido (141 BPM · 7A) + logcat.
+      Hecha en **emulador API 33** con `Pulse 124`; el móvil no estaba
+      accesible por ADB al cerrar la fase.
 
 **Dos decisiones que no se reabren sin un motivo medido:**
 
@@ -235,7 +244,7 @@ de "Java puro", no por accidente.
 | Camelot + mapa de secciones (1.8) | **verificado en emulador API 33** (1.9): línea del deck `GROOVE · -01:40 · 123.0 BPM · 7A · +0%` y banda de secciones con el verde de GROOVE (rgb 58,153,119) |
 | Buscador y filtros BPM/MATCH (1.9) | **verificado en móvil real** 2311DRK48G (Android 16) con la 1.9.1: `corazon` → `2 de 13`; `MATCH 7A` → `6 de 13`; `BPM ±4 %` → `1 de 13`, `±8 %` → `2 de 13`, `±16 %` → `3 de 13` (referencia 83 BPM); apagado → `13 Canciones`. El `-38` del emulador es transitorio en el móvil: abre al 2.º intento |
 | Barrido de pistas muertas (1.9.1) | **verificado en móvil real**: 15 → 13 canciones y cola 10 → 9 al arrancar; decks y filtros siguen bien. El borrado al tocar una pista muerta queda **no verificado** |
-| Fase 4 | pendiente |
+| Fase 4 (beatgrid, quantize, beat jump, hot cues, loops) | **verificado en emulador API 33** (2.0) con `Pulse 124`: quantize 4B guarda el cue en el compás (`10.144 s` = 0,389 + 5 compases), loop de 4 beats = `1.951 s` y aguanta el salto de 4 beats, banda del loop en la onda de `x 96–168` = 10,1–25,7 % de la pista. **Móvil real pendiente** (ADB no accesible) |
 
 Sin ADB, todo lo que no sea medible por archivo (crujidos, latencia, respuesta
 al tacto) queda marcado como **no verificado** hasta que el usuario lo pruebe.

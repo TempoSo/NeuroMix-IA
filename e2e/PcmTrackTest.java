@@ -165,6 +165,25 @@ public final class PcmTrackTest {
         check("seek mas alla del final se recorta",
                 t.positionMs() <= (int) (t.frames * 1000 / t.rate), "got " + t.positionMs());
 
+        // ------------------------------------------------------------- loop
+        t.setKeyLock(false);
+        t.seekMs(15);
+        t.setGainImmediate(1f);
+        t.setLoopSec(0.010, 0.020);
+        check("loop activo", t.hasLoop(), null);
+        near("loop inicio", t.loopStartSec(), 0.010, 1e-6);
+        near("loop fin", t.loopEndSec(), 0.020, 1e-6);
+        blank(mix);
+        boolean loopAlive = t.render(mix, 200, 1.0, 1f);
+        check("loop sigue sonando", loopAlive, null);
+        check("loop no pasa del fin", t.positionMs() <= 20, "got " + t.positionMs());
+        check("loop no vuelve antes del inicio", t.positionMs() >= 10, "got " + t.positionMs());
+        // A los 40 frames (15 -> 20 ms) el bucle salta al frame 80 (10 ms).
+        nearRaw("loop salta al inicio", mix[80], 80);
+        nearRaw("loop continua", mix[82], 81);
+        t.clearLoop();
+        check("loop borrado", !t.hasLoop(), null);
+
         // ------------------------------------------------------------- final
         t.seekMs(99);
         check("no esta al final antes de renderizar", !t.atEnd(), null);

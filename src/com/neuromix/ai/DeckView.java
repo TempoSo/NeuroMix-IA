@@ -52,6 +52,9 @@ final class DeckView extends LinearLayout {
     private final Host host;
     private final int requestCode;
 
+    /** Preferencias de hot cues; una clave por URI de pista. */
+    private static final String PREF_CUES = "neuromix_hotcues";
+
     private final LinearLayout header;
     private final TextView title;
     private final TextView info;
@@ -67,6 +70,26 @@ final class DeckView extends LinearLayout {
     private final Button setBtn;
     private final Button cueBtn;
     private final Button keyBtn;
+    private final LinearLayout jumpRow;
+    private final Button jumpMinus;
+    private final Button jumpSizeBtn;
+    private final Button jumpPlus;
+    private final Button quantizeBtn;
+    private final Button[] cuePads = new Button[HotCues.SLOTS];
+    private final HotCues cues = new HotCues();
+    private final Button loopInBtn;
+    private final Button loopOutBtn;
+    private final Button loopSizeBtn;
+    private final Button loopToggleBtn;
+    private int jumpSize = 4;
+    private boolean quantize = true;
+    /** Division del quantize en beats: 0,25 (1/4), 0,5 (1/2), 1 o 4 (compas). */
+    private double quantizeBeats = 1.0;
+    private int loopBeats = 4;
+    private double loopInSec = -1;
+    private double loopOutSec = -1;
+    private boolean loopActive;
+    private boolean loopPollRunning;
     private double cueSec = -1;
     private int tempoMin = 70;
     private int tempoMax = 130;
@@ -132,6 +155,26 @@ final class DeckView extends LinearLayout {
         this.host = host;
         this.requestCode = requestCode;
 
+        int savedJump = host.activity().getSharedPreferences("neuromix_settings", Context.MODE_PRIVATE)
+                .getInt("beat_jump_size", 4);
+        if (savedJump == 1 || savedJump == 2 || savedJump == 4 || savedJump == 8 || savedJump == 16) {
+            jumpSize = savedJump;
+        }
+        quantize = host.activity().getSharedPreferences("neuromix_settings", Context.MODE_PRIVATE)
+                .getBoolean("beat_quantize", true);
+        int savedQuarters = host.activity().getSharedPreferences("neuromix_settings", Context.MODE_PRIVATE)
+                .getInt("beat_quant_div_q", 4);
+        if (savedQuarters == 1) quantizeBeats = 0.25;
+        else if (savedQuarters == 2) quantizeBeats = 0.5;
+        else if (savedQuarters == 16) quantizeBeats = 4.0;
+        else quantizeBeats = 1.0;
+        int savedLoop = host.activity().getSharedPreferences("neuromix_settings", Context.MODE_PRIVATE)
+                .getInt("loop_beats", 4);
+        if (savedLoop == 1 || savedLoop == 2 || savedLoop == 4 || savedLoop == 8
+                || savedLoop == 16 || savedLoop == 32) {
+            loopBeats = savedLoop;
+        }
+
         Palette p = host.palette();
         setOrientation(VERTICAL);
 
@@ -183,6 +226,77 @@ final class DeckView extends LinearLayout {
         cueRow.addView(keyBtn, buttonParams(ctx, 0, 1f));
         addView(cueRow, matchWidth(ctx));
 
+        // Beat jump: tamano ciclable + quantize, como los dos botones de salto
+        // del original pero con el tamano a la vista.
+        jumpRow = row(ctx);
+        jumpMinus = smallButton(ctx, "−" + jumpSize, new OnClickListener() {
+            public void onClick(View v) { jumpByBeats(-jumpSize); }
+        });
+        jumpSizeBtn = smallButton(ctx, jumpLabel(), new OnClickListener() {
+            public void onClick(View v) { cycleJumpSize(); }
+        });
+        jumpPlus = smallButton(ctx, "+" + jumpSize, new OnClickListener() {
+            public void onClick(View v) { jumpByBeats(jumpSize); }
+        });
+        quantizeBtn = smallButton(ctx, quantizeLabel(), new OnClickListener() {
+            public void onClick(View v) { toggleQuantize(); }
+        });
+        // Mantener pulsado cambia la division: 1/4, 1/2, 1 beat o 1 compas.
+        quantizeBtn.setOnLongClickListener(new View.OnLongClickListener() {
+            public boolean onLongClick(View v) {
+                cycleQuantizeBeats();
+                return true;
+            }
+        });
+        jumpRow.addView(jumpMinus, jumpParams(ctx, 1f));
+        jumpRow.addView(jumpSizeBtn, jumpParams(ctx, 1.25f));
+        jumpRow.addView(jumpPlus, jumpParams(ctx, 1f));
+        jumpRow.addView(quantizeBtn, jumpParams(ctx, 0.9f));
+        addView(jumpRow);
+
+        // Hot cues: ocho pads. Toque en vacio = guardar; en ocupado = saltar;
+        // mantener pulsado = borrar.
+        LinearLayout padRow = row(ctx);
+        for (int i = 0; i < HotCues.SLOTS; i++) {
+            final int index = i;
+            Button pad = smallButton(ctx, String.valueOf(i + 1), new OnClickListener() {
+                public void onClick(View v) { onHotCue(index); }
+            });
+            pad.setOnLongClickListener(new View.OnLongClickListener() {
+                public boolean onLongClick(View v) {
+                    clearHotCue(index);
+                    return true;
+                }
+            });
+            cuePads[i] = pad;
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(ctx, 34), 1f);
+            lp.setMargins(dp(ctx, 1), dp(ctx, 1), dp(ctx, 1), dp(ctx, 4));
+            padRow.addView(pad, lp);
+        }
+        addView(padRow);
+        refreshCuePads();
+
+        // Loop manual + auto-loop. IN y OUT marcan el bucle; el boton central
+        // cicla el tamano del auto-loop y el de la derecha lo enciende o apaga.
+        LinearLayout loopRow = row(ctx);
+        loopInBtn = smallButton(ctx, "IN", new OnClickListener() {
+            public void onClick(View v) { setLoopIn(); }
+        });
+        loopOutBtn = smallButton(ctx, "OUT", new OnClickListener() {
+            public void onClick(View v) { setLoopOut(); }
+        });
+        loopSizeBtn = smallButton(ctx, loopLabel(), new OnClickListener() {
+            public void onClick(View v) { cycleLoopSize(); }
+        });
+        loopToggleBtn = smallButton(ctx, "LOOP", new OnClickListener() {
+            public void onClick(View v) { toggleLoop(); }
+        });
+        loopRow.addView(loopInBtn, jumpParams(ctx, 0.8f));
+        loopRow.addView(loopOutBtn, jumpParams(ctx, 0.8f));
+        loopRow.addView(loopSizeBtn, jumpParams(ctx, 1f));
+        loopRow.addView(loopToggleBtn, jumpParams(ctx, 1.1f));
+        addView(loopRow);
+
         // El PLAY vive en la barra inferior, a un lado del crossfader.
         play = new Button(ctx);
         play.setAllCaps(false);
@@ -199,16 +313,16 @@ final class DeckView extends LinearLayout {
         tempoLabel.setMaxLines(1);
         tempoLabel.setEllipsize(TextUtils.TruncateAt.END);
         tempoLabel.setLayoutParams(weight(ctx));
-        tempoRow.addView(tempoLabel);
+        tempoRow.addView(tempoLabel, jumpParams(ctx, 2.2f));
         tempoRow.addView(smallButton(ctx, "−", new OnClickListener() {
             public void onClick(View v) { setTempoPercent(tempoPercent() - 1); }
-        }));
+        }), jumpParams(ctx, 0.6f));
         tempoRow.addView(smallButton(ctx, "+", new OnClickListener() {
             public void onClick(View v) { setTempoPercent(tempoPercent() + 1); }
-        }));
+        }), jumpParams(ctx, 0.6f));
         tempoRow.addView(smallButton(ctx, "100", new OnClickListener() {
             public void onClick(View v) { setTempoPercent(100); }
-        }));
+        }), jumpParams(ctx, 0.8f));
         addView(tempoRow);
 
         tempo = new SeekBar(ctx);
@@ -266,6 +380,13 @@ final class DeckView extends LinearLayout {
         return p;
     }
 
+    /** Fila de beat jump: baja, compacta y con el mismo peso para los cuatro. */
+    private static LinearLayout.LayoutParams jumpParams(Context ctx, float w) {
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, dp(ctx, 32), w);
+        p.setMargins(dp(ctx, 2), dp(ctx, 2), dp(ctx, 2), dp(ctx, 4));
+        return p;
+    }
+
     void applyTheme(Palette p) {
         int accent = p.accent(id);
         header.setBackground(box(getContext(), p.header, p.header, 10));
@@ -281,7 +402,302 @@ final class DeckView extends LinearLayout {
         wave.setColors(accent, p.line, p.text, p.highlight,
                 android.graphics.Color.argb(18, 255, 255, 255));
         platter.setAccent(accent);
+        if (quantizeBtn != null) {
+            quantizeBtn.setTextColor(quantize ? p.text : p.muted);
+            quantizeBtn.setBackground(box(getContext(),
+                    quantize ? p.control : Color.argb(24, 255, 255, 255),
+                    quantize ? accent : p.rim, 6));
+        }
+        refreshQuantizeUi();
+        refreshCuePads();
+        refreshLoopUi();
     }
+
+    // ------------------------------------------------------------- hot cues
+
+    private void refreshCuePads() {
+        Palette p = host.palette();
+        if (p == null) return;
+        int accent = p.accent(id);
+        for (int i = 0; i < HotCues.SLOTS && i < cuePads.length; i++) {
+            Button pad = cuePads[i];
+            if (pad == null) continue;
+            boolean set = cues.isSet(i);
+            pad.setText(set ? String.valueOf(i + 1) : "+" + (i + 1));
+            pad.setTextColor(set ? p.text : p.muted);
+            pad.setBackground(box(getContext(),
+                    set ? p.control : Color.argb(20, 255, 255, 255),
+                    set ? accent : p.rim, 6));
+        }
+        refreshWaveMarks();
+    }
+
+    /** Pinta en la onda los hot cues fijados y la zona del loop. */
+    private void refreshWaveMarks() {
+        double d = durationSec();
+        if (d <= 0) {
+            wave.setHotCues(null);
+            wave.setLoopRange(-1f, -1f);
+            return;
+        }
+        float[] fracs = new float[cues.count()];
+        int n = 0;
+        for (int i = 0; i < HotCues.SLOTS; i++) {
+            if (cues.isSet(i)) fracs[n++] = (float) (cues.get(i) / d);
+        }
+        wave.setHotCues(fracs);
+        if (loopActive && loopOutSec > loopInSec) {
+            wave.setLoopRange((float) (loopInSec / d), (float) (loopOutSec / d));
+        } else {
+            wave.setLoopRange(-1f, -1f);
+        }
+    }
+
+    private void onHotCue(int index) {
+        if (cues.isSet(index)) {
+            seek(cues.get(index));
+            host.status("Deck " + id + " · cue " + (index + 1) + " en "
+                    + clock(cues.get(index)));
+            Log.d("NeuroMix", "hotcue deck=" + id + " index=" + index
+                    + " seek=" + round3(cues.get(index)));
+            return;
+        }
+        double sec = quantizedSec(audibleSec());
+        if (!cues.set(index, sec) || (durationSec() > 0 && sec > durationSec())) {
+            cues.clear(index);
+            host.toast("Ese pad no se puede guardar aqui");
+            return;
+        }
+        refreshCuePads();
+        saveHotCues();
+        host.status("Deck " + id + " · cue " + (index + 1) + " guardado en " + clock(sec)
+                + (quantize ? " · cuantizado" : ""));
+        Log.d("NeuroMix", "hotcue deck=" + id + " index=" + index
+                + " saved=" + round3(sec));
+    }
+
+    private void clearHotCue(int index) {
+        if (!cues.isSet(index)) return;
+        cues.clear(index);
+        refreshCuePads();
+        saveHotCues();
+        host.status("Deck " + id + " · cue " + (index + 1) + " borrado");
+    }
+
+    private static String cuePrefsKey(Uri u) {
+        return u == null ? "" : "cues:" + u.toString();
+    }
+
+    private void loadHotCues(Uri u) {
+        cues.clearAll();
+        String key = cuePrefsKey(u);
+        if (key.isEmpty()) return;
+        String raw = host.activity()
+                .getSharedPreferences(PREF_CUES, Context.MODE_PRIVATE)
+                .getString(key, "");
+        HotCues saved = HotCues.decode(raw);
+        for (int i = 0; i < HotCues.SLOTS; i++) {
+            if (saved.isSet(i)) cues.set(i, saved.get(i));
+        }
+        refreshCuePads();
+    }
+
+    private void saveHotCues() {
+        String key = cuePrefsKey(uri);
+        if (key.isEmpty()) return;
+        String raw = cues.encode();
+        android.content.SharedPreferences.Editor ed = host.activity()
+                .getSharedPreferences(PREF_CUES, Context.MODE_PRIVATE).edit();
+        if (raw.isEmpty()) ed.remove(key);
+        else ed.putString(key, raw);
+        ed.apply();
+    }
+
+    /** Segundos de un hot cue, o -1 si el pad esta libre. */
+    double hotCueSec(int i) {
+        return cues.get(i);
+    }
+
+    private static String clock(double sec) {
+        if (Double.isNaN(sec) || Double.isInfinite(sec) || sec < 0) sec = 0;
+        int total = (int) Math.round(sec);
+        int m = total / 60;
+        int s = total % 60;
+        return (m < 10 ? "0" : "") + m + ":" + (s < 10 ? "0" : "") + s;
+    }
+
+    // ---------------------------------------------------------------- loops
+
+    private String loopLabel() {
+        return loopBeats + "B";
+    }
+
+    private void refreshLoopUi() {
+        Palette p = host.palette();
+        if (p == null || loopToggleBtn == null) return;
+        int accent = p.accent(id);
+        loopToggleBtn.setText(loopActive ? "LOOP ON" : "LOOP");
+        loopToggleBtn.setTextColor(loopActive ? p.text : p.muted);
+        loopToggleBtn.setBackground(box(getContext(),
+                loopActive ? p.control : Color.argb(20, 255, 255, 255),
+                loopActive ? accent : p.rim, 6));
+        boolean armed = loopInSec >= 0;
+        loopInBtn.setTextColor(armed ? p.text : p.muted);
+        loopInBtn.setBackground(box(getContext(),
+                armed ? p.control : Color.argb(20, 255, 255, 255),
+                armed ? accent : p.rim, 6));
+        loopOutBtn.setTextColor(loopOutSec > loopInSec ? p.text : p.muted);
+        refreshWaveMarks();
+    }
+
+    private double loopLengthBeats() {
+        double bpm = currentBpm();
+        if (bpm <= 0) return 0;
+        return 60.0 / bpm;
+    }
+
+    /** Marca el inicio del bucle donde esta el playhead audible (cuantizado). */
+    void setLoopIn() {
+        if (grid() == null) {
+            host.toast("Analiza la pista para usar loops por beat");
+            return;
+        }
+        loopInSec = Math.max(0, quantizedSec(audibleSec()));
+        loopOutSec = -1;
+        loopActive = false;
+        engineSetLoop();
+        refreshLoopUi();
+        host.status("Deck " + id + " · loop IN en " + clock(loopInSec));
+        Log.d("NeuroMix", "loop deck=" + id + " in=" + round3(loopInSec));
+    }
+
+    /** Marca el final (y activa). Sin IN previo, calcula el tamano elegido. */
+    void setLoopOut() {
+        if (grid() == null) {
+            host.toast("Analiza la pista para usar loops por beat");
+            return;
+        }
+        double out = quantizedSec(audibleSec());
+        double beat = loopLengthBeats();
+        if (!(beat > 0)) return;
+        if (loopInSec < 0) loopInSec = Math.max(0, out - beat * loopBeats);
+        if (out <= loopInSec + beat * 0.25) {
+            // OUT antes que IN: se toma el tamano elegido desde IN.
+            out = loopInSec + beat * loopBeats;
+        }
+        double dur = durationSec();
+        if (dur > 0 && out > dur) out = dur;
+        if (out <= loopInSec + 0.02) {
+            host.toast("Ese loop es demasiado corto");
+            return;
+        }
+        loopOutSec = out;
+        loopActive = true;
+        engineSetLoop();
+        startLoopPollIfNeeded();
+        refreshLoopUi();
+        host.status("Deck " + id + " · loop " + clock(loopInSec) + " → " + clock(loopOutSec)
+                + " (" + round3(loopOutSec - loopInSec) + " s)");
+        Log.d("NeuroMix", "loop deck=" + id + " in=" + round3(loopInSec)
+                + " out=" + round3(loopOutSec) + " active=" + loopActive);
+    }
+
+    /** Auto-loop del tamano elegido desde el beat actual. */
+    void toggleLoop() {
+        if (loopActive) {
+            stopLoop("loop apagado");
+            return;
+        }
+        if (grid() == null) {
+            host.toast("Analiza la pista para usar loops por beat");
+            return;
+        }
+        double beat = loopLengthBeats();
+        if (!(beat > 0)) return;
+        loopInSec = Math.max(0, quantizedSec(audibleSec()));
+        loopOutSec = loopInSec + beat * loopBeats;
+        double dur = durationSec();
+        if (dur > 0 && loopOutSec > dur) {
+            loopOutSec = dur;
+            loopInSec = Math.max(0, loopOutSec - beat * loopBeats);
+        }
+        loopActive = true;
+        engineSetLoop();
+        startLoopPollIfNeeded();
+        refreshLoopUi();
+        host.status("Deck " + id + " · loop de " + loopBeats + " beats");
+        Log.d("NeuroMix", "loop deck=" + id + " auto beats=" + loopBeats
+                + " in=" + round3(loopInSec) + " out=" + round3(loopOutSec));
+    }
+
+    private void stopLoop(String message) {
+        loopActive = false;
+        engineSetLoop();
+        refreshLoopUi();
+        if (message != null) host.status("Deck " + id + " · " + message);
+    }
+
+    void clearLoop() {
+        loopInSec = -1;
+        loopOutSec = -1;
+        stopLoop("loop borrado");
+    }
+
+    private void cycleLoopSize() {
+        if (loopBeats == 1) loopBeats = 2;
+        else if (loopBeats == 2) loopBeats = 4;
+        else if (loopBeats == 4) loopBeats = 8;
+        else if (loopBeats == 8) loopBeats = 16;
+        else if (loopBeats == 16) loopBeats = 32;
+        else loopBeats = 1;
+        loopSizeBtn.setText(loopLabel());
+        host.activity().getSharedPreferences("neuromix_settings", Context.MODE_PRIVATE)
+                .edit().putInt("loop_beats", loopBeats).apply();
+        if (loopActive) {
+            // Un loop activo se recoloca al nuevo tamano.
+            toggleLoop();
+            toggleLoop();
+        }
+    }
+
+    /** Aplica (o quita) el bucle en el motor propio; con MediaPlayer, poll. */
+    private void engineSetLoop() {
+        if (engine == null) return;
+        if (loopActive && loopOutSec > loopInSec) {
+            engine.setLoop(engineSlot(), loopInSec, loopOutSec);
+        } else {
+            engine.clearLoop(engineSlot());
+        }
+    }
+
+    private boolean usesEngineAudio() {
+        return usingEngine && engine != null && pcm != null;
+    }
+
+    private void startLoopPollIfNeeded() {
+        if (loopPollRunning || !loopActive || usesEngineAudio()) return;
+        loopPollRunning = true;
+        host.handler().post(loopPoll);
+    }
+
+    /** Plan B: con el MediaPlayer no hay bucle por muestra, se vigila a 20 ms. */
+    private final Runnable loopPoll = new Runnable() {
+        public void run() {
+            if (!loopActive) {
+                loopPollRunning = false;
+                return;
+            }
+            if (usesEngineAudio()) {
+                loopPollRunning = false;
+                engineSetLoop();
+                return;
+            }
+            if (loopOutSec > loopInSec && audibleSec() >= loopOutSec - 0.01) {
+                seek(loopInSec);
+            }
+            host.handler().postDelayed(this, 20);
+        }
+    };
 
     private static GradientDrawable box(Context c, int fill, int stroke, int radiusDp) {
         GradientDrawable g = new GradientDrawable();
@@ -332,6 +748,7 @@ final class DeckView extends LinearLayout {
             e.setStep(engineSlot(), tempoMul);
             e.setGain(engineSlot(), targetGain());
         }
+        if (loopActive) engineSetLoop();
     }
 
     /** Ajuste del usuario: motor propio o reproductor de Android. */
@@ -349,6 +766,10 @@ final class DeckView extends LinearLayout {
                 } catch (Exception ignored) {
                 }
             }
+        }
+        if (loopActive) {
+            if (on) engineSetLoop();
+            else startLoopPollIfNeeded();
         }
         updateInfo();
     }
@@ -413,6 +834,7 @@ final class DeckView extends LinearLayout {
             pushFx(decoded);
         }
         if (engine != null) engine.setPcm(engineSlot(), decoded);
+        if (loopActive) engineSetLoop();
         Log.d("NeuroMix", "decode " + id + " ok=" + (decoded != null)
                 + (decoded == null ? "" : " sec=" + (int) decoded.durationSec()));
         // Si se le dio play antes de terminar de decodificar, el audio salio por
@@ -503,6 +925,7 @@ final class DeckView extends LinearLayout {
         pcm = null;
         if (engine != null) engine.setPcm(engineSlot(), null);
         if (engine != null) engine.prime();
+        loadHotCues(u);
         openTry = 0;
         openPlayer(u);
         startDecode(u);
@@ -660,7 +1083,9 @@ final class DeckView extends LinearLayout {
         updateInfo();
         if (result != null) {
             wave.setData(result.envelope);
-            wave.setBeatGrid(result.bpm, result.durationSec);
+            BeatGrid g = result.grid != null ? result.grid
+                    : BeatGrid.fromBeats(result.bpm, result.beats, result.durationSec);
+            wave.setBeatGrid(result.bpm, result.durationSec, g == null ? 0 : g.firstBeat);
             // setDropMark espera segundos; la onda ya conoce la duración.
             wave.setDropMark(result.durationSec > 0 ? (float) result.dropSec : -1f);
             sections = Sections.of(result.barEnergy, result.deep);
@@ -671,6 +1096,7 @@ final class DeckView extends LinearLayout {
             sections = null;
             wave.setSections(null, 0);
         }
+        refreshWaveMarks();
     }
 
     void setPlayDelay(long ms) { playDelayMs = Math.max(0, ms); }
@@ -693,6 +1119,15 @@ final class DeckView extends LinearLayout {
     }
 
     void seek(double seconds) {
+        if (loopActive && loopOutSec > loopInSec
+                && (seconds < loopInSec - 0.01 || seconds > loopOutSec)) {
+            // Saltar fuera del bucle lo traslada con el playhead, como reloop.
+            double len = loopOutSec - loopInSec;
+            loopInSec = Math.max(0, seconds);
+            loopOutSec = loopInSec + len;
+            engineSetLoop();
+            refreshLoopUi();
+        }
         if (usingEngine && engine != null && pcm != null) {
             double d = pcm.durationSec();
             engine.seekSec(engineSlot(), Math.max(0, d > 0 ? Math.min(d, seconds) : seconds));
@@ -784,17 +1219,25 @@ final class DeckView extends LinearLayout {
         return analysis == null ? null : analysis.beats;
     }
 
+    /** Rejilla de beats de la pista, o null si el analisis no trae BPM fiable. */
+    BeatGrid grid() {
+        if (analysis == null) return null;
+        if (analysis.grid != null) return analysis.grid;
+        return BeatGrid.fromBeats(analysis.bpm, analysis.beats, analysis.durationSec);
+    }
+
     double beatPhase() {
-        return beatPhaseAt(positionSec());
+        return beatPhaseAt(audibleSec());
     }
 
     /** Fase dentro del beat (0 = justo en el golpe) para una posición dada. */
     private double beatPhaseAt(double pos) {
+        BeatGrid g = grid();
+        if (g != null) return g.phaseAt(pos);
         if (analysis == null || analysis.beats == null || analysis.beats.length == 0) return 0;
-        double bpm = currentBpm();
+        double bpm = baseBpm();
         if (bpm <= 0) return 0;
         double beatInterval = 60.0 / bpm;
-        // Encontrar el beat más cercano a la posición actual.
         double phase = 0;
         for (int i = 0; i < analysis.beats.length; i++) {
             if (analysis.beats[i] <= pos) {
@@ -844,6 +1287,118 @@ final class DeckView extends LinearLayout {
         } catch (Exception ignored) {
             return 0;
         }
+    }
+
+    /**
+     * Posicion que se esta oyendo de verdad. Las decisiones musicales (saltos,
+     * cues, loops) tienen que usar esto, no la posicion del bufer: el motor
+     * escribe por delante de lo que suena y el MediaPlayer declara latencia.
+     */
+    double audibleSec() {
+        if (usingEngine && engine != null) return engine.audibleSec(engineSlot());
+        if (player != null) {
+            try {
+                double lat = playerLatencySec();
+                if (lat < 0) lat = PLAYER_LAT_FALLBACK;
+                return Math.max(0, player.getCurrentPosition() / 1000.0 - lat);
+            } catch (Exception ignored) {
+            }
+        }
+        return positionSec();
+    }
+
+    /** Lleva un segundo a la rejilla mas cercana si el quantize esta activo. */
+    double quantizedSec(double sec) {
+        return quantizedSec(sec, quantizeBeats);
+    }
+
+    double quantizedSec(double sec, double stepBeats) {
+        BeatGrid g = grid();
+        if (!quantize || g == null) return sec;
+        return g.quantize(sec, stepBeats);
+    }
+
+    boolean quantizeEnabled() {
+        return quantize;
+    }
+
+    /** Texto corto del boton: Q 1/4, Q 1/2, Q 1, Q 4B o Q OFF. */
+    private String quantizeLabel() {
+        if (!quantize) return "Q OFF";
+        if (quantizeBeats <= 0.26) return "Q ¼";
+        if (quantizeBeats <= 0.51) return "Q ½";
+        if (quantizeBeats >= 4) return "Q 4B";
+        return "Q 1";
+    }
+
+    private void refreshQuantizeUi() {
+        if (quantizeBtn != null) quantizeBtn.setText(quantizeLabel());
+    }
+
+    /** Cambia la division del quantize sin apagarlo. */
+    private void cycleQuantizeBeats() {
+        if (quantizeBeats <= 0.26) quantizeBeats = 0.5;
+        else if (quantizeBeats <= 0.51) quantizeBeats = 1.0;
+        else if (quantizeBeats < 4) quantizeBeats = 4.0;
+        else quantizeBeats = 0.25;
+        quantize = true;
+        host.activity().getSharedPreferences("neuromix_settings", Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean("beat_quantize", true)
+                .putInt("beat_quant_div_q", (int) Math.round(quantizeBeats * 4))
+                .apply();
+        refreshQuantizeUi();
+        applyTheme(host.palette());
+        host.status("Deck " + id + " · quantize "
+                + quantizeLabel().substring(2).trim());
+    }
+
+    void setQuantize(boolean on) {
+        quantize = on;
+        refreshQuantizeUi();
+        host.activity().getSharedPreferences("neuromix_settings", Context.MODE_PRIVATE)
+                .edit().putBoolean("beat_quantize", on).apply();
+        applyTheme(host.palette());
+    }
+
+    private void toggleQuantize() {
+        setQuantize(!quantize);
+    }
+
+    private String jumpLabel() {
+        return jumpSize + (jumpSize == 1 ? " BEAT" : " BEATS");
+    }
+
+    private void cycleJumpSize() {
+        if (jumpSize == 1) jumpSize = 2;
+        else if (jumpSize == 2) jumpSize = 4;
+        else if (jumpSize == 4) jumpSize = 8;
+        else if (jumpSize == 8) jumpSize = 16;
+        else jumpSize = 1;
+        jumpMinus.setText("−" + jumpSize);
+        jumpSizeBtn.setText(jumpLabel());
+        jumpPlus.setText("+" + jumpSize);
+        host.activity().getSharedPreferences("neuromix_settings", Context.MODE_PRIVATE)
+                .edit().putInt("beat_jump_size", jumpSize).apply();
+    }
+
+    /** Beat jump relativo; con quantize se cuenta desde el beat actual. */
+    void jumpByBeats(int beats) {
+        BeatGrid g = grid();
+        if (g == null) {
+            host.toast("Analiza la pista para saltar por beats");
+            return;
+        }
+        double from = audibleSec();
+        double to = g.jump(from, beats, quantize);
+        seek(to);
+        host.status("Deck " + id + " · " + (beats > 0 ? "+" : "") + beats + " beats");
+        Log.d("NeuroMix", "beatjump deck=" + id + " beats=" + beats + " q=" + quantize
+                + " from=" + round3(from) + " to=" + round3(to));
+    }
+
+    private static double round3(double v) {
+        return Math.round(v * 1000.0) / 1000.0;
     }
 
     void play() {
@@ -1409,6 +1964,14 @@ final class DeckView extends LinearLayout {
         sections = null;
         autoGain = 1.0f;
         cueSec = -1;
+        cues.clearAll();
+        refreshCuePads();
+        loopActive = false;
+        loopInSec = -1;
+        loopOutSec = -1;
+        loopPollRunning = false;
+        host.handler().removeCallbacks(loopPoll);
+        if (loopToggleBtn != null) refreshLoopUi();
         showPlaying(false);
     }
 

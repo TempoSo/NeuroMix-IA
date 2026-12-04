@@ -14,6 +14,8 @@ final class AutomixController {
         boolean decksReady();
         boolean isPlaying(String id);
         double positionSec(String id);
+        /** Lo que se oye de verdad, no la posicion del bufer. */
+        double audibleSec(String id);
         double durationSec(String id);
         double baseBpm(String id);
         double currentBpm(String id);
@@ -430,8 +432,9 @@ final class AutomixController {
         while (phaseError > 0.5) phaseError -= 1.0;
         while (phaseError < -0.5) phaseError += 1.0;
 
-        // 5. Ajustar posición de reproducción para alinear beats.
-        double posTo = host.positionSec(to);
+        // 5. Ajustar posición de reproducción para alinear beats. Se parte de
+        // lo que suena, no del búfer: el motor va por delante del oído.
+        double posTo = host.audibleSec(to);
         double beatIntervalTo = 60.0 / bpmTo;
         double correction = phaseError * beatIntervalTo;
         double newPos = posTo + correction;

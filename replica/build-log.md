@@ -897,6 +897,80 @@ mismo de siempre: escribirlo dentro cambia el zip).
 
 ---
 
+## 2.0 — Fase 4: rejilla de beats, quantize, hot cues y loops (versionCode 12)
+
+La fase que separa un reproductor de un deck. Todo se apoya en la posición
+**audible**, no en la del búfer: `audibleSec()` ya existía para el Automix y
+ahora también decide beat jump, cues, loops y sync. Antes de esto, un salto con
+el motor propio caía hasta 40–60 ms antes de donde sonaba.
+
+**Lo que se añadió**
+
+- `BeatGrid` (Java puro): tempo + fase del primer beat, `quantize`,
+  `secAtBeat`/`beatAt`, `jump`, `barAt`. 46 casos en `BeatGridTest`.
+- `AudioAnalyzer`: el `Result` lleva `grid` y `beatOffset`; la caché pasa a
+  `analysis_v2_*` y guarda `_beat` (float). Al leer de caché se reconstruyen
+  rejilla, beats sintéticos y fase; `attachDeep` copia la rejilla aunque el
+  resultado no venga de la pasada profunda.
+- Fila nueva en `DeckView`: `−N · tamaño · +N · Q`. El tamaño (1/2/4/8/16) se
+  cicla con el botón central. El quantize se enciende con un toque y la
+  división (1/4, 1/2, 1 beat o 1 compás) se cambia manteniendo pulsado.
+  Persistido en `neuromix_settings` (`beat_jump_size`, `beat_quantize`,
+  `beat_quant_div_q`). `SET`, cues y bordes del loop cuantizan con esa división.
+- Hot cues: `HotCues` (8 pads, `encode`/`decode`), 28 casos en `HotCuesTest`.
+  Toque en un pad vacío guarda (cuantizado), en uno ocupado salta, mantener
+  pulsado borra. Se guardan por URI en `neuromix_hotcues` y se recargan al
+  cargar la pista.
+- Loops por muestra: `PcmTrack.render()` trocea el bloque al llegar a
+  `loopEnd` y continúa desde `loopStart`; `Wsola.render(out, offset, count,
+  step)` permite leer desde un desplazamiento; `MixEngine.setLoop/clearLoop/
+  hasLoop`. En `DeckView`, fila `IN · OUT · tamaño · LOOP`, auto-loop de
+  1–32 beats desde el playhead, y persistencia de `loop_beats`. Con
+  `MediaPlayer` (motor apagado) queda un plan B de polling a 20 ms.
+- Un salto que deja el playhead fuera del loop traslada el bucle con él, como
+  el reloop de djay.
+- La onda pinta la zona del loop (tinte + dos líneas) y una marca por hot cue
+  fijado; la rejilla de compases usa la fase del primer beat.
+- `AutomixController.Host.audibleSec` y `syncBeats` por rejilla; `onSyncDeck`
+  tenía la dirección invertida (ahora el otro deck es la referencia).
+
+**Verificado en emulador API 33** (`Pulse 124`, 123 BPM, 100 s):
+
+- Loop de 4 beats: `loop deck=A auto beats=4 in=0.0 out=1.95`; tras 4 s
+  sonando, el playhead seguía dentro (`from=1.678`).
+- Beat jump con loop activo: `beatjump … from=5.02 to=6.731` y el bucle se
+  movió con el salto; el siguiente salto salió de dentro del nuevo bucle.
+- Quantize apagado: `from=23.02 to=24.97` = exactamente 4 beats (1,951 s).
+- Loop manual: `in=24.924` … `out=26.828` (4 beats).
+- Quantize 1 compás: cue guardado en `10.144 s`, que es `0,389 + 5 × 1,951`
+  (fase del primer beat + 5 compases exactos).
+- La banda del loop en la onda aparece en `x 96–168` para el rango
+  10,1–25,7 % y desaparece al apagar el loop (diff de píxeles).
+- El estado `Q OFF` sobrevivió a cerrar y reabrir la app; el botón se puede
+  leer por uiautomator (`Q 4B`, `Q 1`).
+- En el emulador, `MediaPlayer` no abre el WAV de prueba (`what=-38`) y el deck
+  cae al motor propio, que es justo el camino con loops por muestra.
+
+**No verificado:** el móvil real (ADB no aceptaba conexión al cerrar la fase,
+así que no se probó con Corazón Herido); el cruce del loop de oído (que no
+chasquee en la costura); loop roll y loops guardados 1–8, que van con §3.4; los
+ajustes `adv_loop_*`, `gen_cue` y `gen_loop`, que siguen inertes.
+
+Suites en verde: MidiBle 16, MixMath 24, PcmTrack 54, Resample 17, TimeStretch
+31, FxChain 30, Sections 35, BeatGrid 46, HotCues 28, LibraryFilter 38,
+AutomixLogic 40, contract 33/33 y paridad 100/100.
+
+Artefactos de la 2.0 (versionCode 12), subidos y con HTTP 200:
+
+- `neuromix-ia.apk` md5 `05d114311edeebfc847922604f6089ae`
+  -> https://gofile.io/d/ry4Qo0bM
+- `neuromix-ia-motores.apk` md5 `f7a45ed8d742fde774c49f4db82b068f`
+  -> https://gofile.io/d/VAMfRoyM
+- `neuromix-fuentes.zip`: el md5 y el enlace van en el mensaje del commit; si
+  se escriben aquí, el propio zip cambia y el md5 deja de valer.
+
+---
+
 
 ## Anexo A — Registro de bugs
 

@@ -129,7 +129,7 @@ final class Wsola {
      * Devuelve los frames escritos: menos de {@code count} significa que la
      * pista se acabo dentro de la llamada.
      */
-    int render(float[] out, int count, double step) {
+    int render(float[] out, int offset, int count, double step) {
         if (step < MIN_STEP) step = MIN_STEP;
         if (step > MAX_STEP) step = MAX_STEP;
         int n = 0;
@@ -138,7 +138,7 @@ final class Wsola {
                 if (!block(step)) break;
             }
             int take = Math.min(count - n, readyLen - readyPos);
-            System.arraycopy(ready, readyPos * 2, out, n * 2, take * 2);
+            System.arraycopy(ready, readyPos * 2, out, (offset + n) * 2, take * 2);
             readyPos += take;
             n += take;
         }

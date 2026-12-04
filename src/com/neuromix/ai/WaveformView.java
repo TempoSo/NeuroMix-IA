@@ -25,6 +25,8 @@ final class WaveformView extends View {
     private final Paint strongGridPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint barLabelPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint sectionPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint loopPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint cuePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF barRect = new RectF();
 
     private float[] data = new float[0];
@@ -38,8 +40,14 @@ final class WaveformView extends View {
     private float dropMark = -1f;
     private double bpmGrid;
     private double durationGrid;
+    private double phase;
     private Sections.Section[] sections;
     private int sectionBars;
+    /** Posiciones 0..1 de los hot cues fijados. */
+    private float[] cueMarks = new float[0];
+    /** Region de loop en 0..1; loopOut <= loopIn = sin loop. */
+    private float loopIn = -1f;
+    private float loopOut = -1f;
 
     WaveformView(Context ctx) {
         super(ctx);
@@ -59,6 +67,10 @@ final class WaveformView extends View {
         accentPaint.setColor(accent);
         highlightPaint.setColor(highlight);
         hotPaint.setColor(Color.WHITE);
+        loopPaint.setColor(Color.argb(48, 120, 220, 255));
+        loopPaint.setStyle(Paint.Style.FILL);
+        cuePaint.setColor(Color.argb(215, 255, 255, 255));
+        cuePaint.setStrokeWidth(2f);
     }
 
     void setAccent(int color) {
@@ -83,6 +95,9 @@ final class WaveformView extends View {
         headPaint.setColor(headColor);
         hotPaint.setColor(hotColor(highlightColor));
         backgroundColor = background;
+        loopPaint.setColor(Color.argb(48,
+                Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)));
+        cuePaint.setColor(hotColor(accentColor));
         invalidate();
     }
 
@@ -109,8 +124,14 @@ final class WaveformView extends View {
 
     /** Rejilla de barras (4 beats) y acento cada 4 barras. */
     void setBeatGrid(double trackBpm, double durationSec) {
+        setBeatGrid(trackBpm, durationSec, 0);
+    }
+
+    /** Rejilla con fase: el primer beat cae en {@code phaseSec}. */
+    void setBeatGrid(double trackBpm, double durationSec, double phaseSec) {
         bpmGrid = trackBpm > 0 ? trackBpm : 0;
         durationGrid = durationSec > 0 ? durationSec : 0;
+        phase = phaseSec > 0 ? phaseSec : 0;
         invalidate();
     }
 
@@ -135,6 +156,20 @@ final class WaveformView extends View {
         startMark = start;
         endMark = end;
         transitionMark = transition;
+        invalidate();
+    }
+
+    /** Hot cues fijados, en fracciones 0..1 de la duración. */
+    void setHotCues(float[] fractions) {
+        cueMarks = fractions == null ? new float[0] : fractions;
+        invalidate();
+    }
+
+    /** Zona de loop en fracciones 0..1; fuera de rango la apaga. */
+    void setLoopRange(float in, float out) {
+        boolean valid = in >= 0f && out > in;
+        loopIn = valid ? Math.min(1f, in) : -1f;
+        loopOut = valid ? Math.min(1f, out) : -1f;
         invalidate();
     }
 
@@ -203,6 +238,20 @@ final class WaveformView extends View {
             }
         }
 
+        if (loopOut > loopIn) {
+            // Zona del loop: tinte suave y dos lineas en los bordes.
+            float x0 = loopIn * w;
+            float x1 = loopOut * w;
+            canvas.drawRect(x0, 0, x1, h, loopPaint);
+            canvas.drawLine(x0, 0, x0, h, cuePaint);
+            canvas.drawLine(x1, 0, x1, h, cuePaint);
+        }
+        for (float cue : cueMarks) {
+            if (cue < 0f || cue > 1f) continue;
+            float x = cue * w;
+            canvas.drawLine(x, 0, x, Math.max(3f, h * 0.32f), cuePaint);
+        }
+
         if (endMark >= 0f && transitionMark > 0f) {
             float x0 = Math.max(0f, Math.min(1f, endMark - transitionMark)) * w;
             float x1 = Math.max(0f, Math.min(1f, endMark)) * w;
@@ -243,12 +292,14 @@ final class WaveformView extends View {
         }
     }
 
-    private void drawBeatGrid(Canvas canvas, int w, int h) {        if (bpmGrid <= 0 || durationGrid <= 0) return;
+    private void drawBeatGrid(Canvas canvas, int w, int h) {
+        if (bpmGrid <= 0 || durationGrid <= 0) return;
         double barSec = 4.0 * 60.0 / bpmGrid;
         int count = 0;
-        for (int bar = 1; bar < 400; bar++) {
-            double t = bar * barSec;
+        for (int bar = 0; bar < 400; bar++) {
+            double t = phase + bar * barSec;
             if (t >= durationGrid) break;
+            if (t < 0) continue;
             float x = (float) (t / durationGrid) * w;
             boolean strong = bar % 4 == 0;
             canvas.drawLine(x, 0, x, h, strong ? strongGridPaint : gridPaint);

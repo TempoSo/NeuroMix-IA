@@ -37,6 +37,9 @@ final class PcmTrack {
     /** Tempo realmente aplicado, acercándose al pedido sin saltos. */
     private double appliedStep = 1.0;
     private float[] rawBuf;
+    /** Bucle activo, en frames de la fuente. -1 = sin bucle. */
+    private volatile double loopStartFrame = -1;
+    private volatile double loopEndFrame = -1;
 
     private PcmTrack(int rate, long frames, ShortBuffer pcm) {
         this.rate = rate;
@@ -142,6 +145,53 @@ final class PcmTrack {
      *
      * Devuelve false cuando la pista se ha terminado dentro del bloque.
      */
+    /**
+     * Activa un bucle entre dos segundos de la fuente. Si el playhead está
+     * fuera, el siguiente bloque entra por el inicio. Con {@code endSec <=
+     * startSec} se quita el bucle.
+     */
+    void setLoopSec(double startSec, double endSec) {
+        if (!(endSec > startSec)) {
+            clearLoop();
+            return;
+        }
+        double a = Math.max(0, startSec) * rate;
+        double b = Math.min((double) frames - 1, endSec * rate);
+        if (b <= a + 1) {
+            clearLoop();
+            return;
+        }
+        loopStartFrame = a;
+        loopEndFrame = b;
+    }
+
+    void clearLoop() {
+        loopStartFrame = -1;
+        loopEndFrame = -1;
+    }
+
+    boolean hasLoop() {
+        return loopStartFrame >= 0 && loopEndFrame > loopStartFrame;
+    }
+
+    double loopStartSec() {
+        return loopStartFrame < 0 ? -1 : loopStartFrame / rate;
+    }
+
+    double loopEndSec() {
+        return loopEndFrame < 0 ? -1 : loopEndFrame / rate;
+    }
+
+    /** Salta al inicio del bucle conservando el estado de audio limpio. */
+    private void jumpToLoopStart() {
+        double start = loopStartFrame;
+        if (!(start >= 0)) return;
+        pos = start;
+        wsola.seek(Math.round(start));
+        stretchDirty = true;
+        fxDirty = true;
+    }
+
     boolean render(float[] mix, int count, double step, float targetGain) {
         if (rawBuf == null || rawBuf.length < count * 2) {
             rawBuf = new float[count * 2];
@@ -150,24 +200,35 @@ final class PcmTrack {
             fxDirty = false;
             fx.reset();
         }
-        int n;
-        // Con key lock, el WSOLA manda incluso a 1.0: si se saltara a la rama
-        // lineal al volver al tempo original, el estado se reiniciaria y la
-        // union dejaria el fade-in de la ventana (un escalon audible).
         boolean stretch = keyLock && step >= Wsola.MIN_STEP && step <= Wsola.MAX_STEP;
-        if (stretch) {
-            n = renderStretch(rawBuf, count, step);
-        } else {
-            stretching = false;
-            n = renderPlain(rawBuf, count, step);
+        int total = 0;
+        while (total < count) {
+            if (hasLoop() && pos >= loopEndFrame - 1e-6) {
+                jumpToLoopStart();
+            }
+            int chunk = count - total;
+            if (hasLoop() && step > 0) {
+                // Frames de salida que quedan hasta el final del bucle.
+                double toEnd = (loopEndFrame - pos) / step;
+                if (toEnd < chunk) chunk = Math.max(1, (int) Math.floor(toEnd));
+            }
+            int n;
+            if (stretch) {
+                n = renderStretch(rawBuf, total, chunk, step);
+            } else {
+                stretching = false;
+                n = renderPlain(rawBuf, total, chunk, step);
+            }
+            total += n;
+            if (n < chunk) break; // fin de la pista
         }
-        if (n > 0) fx.process(rawBuf, n);
-        applyGain(mix, rawBuf, n, count, targetGain);
-        return n >= count;
+        if (total > 0) fx.process(rawBuf, total);
+        applyGain(mix, rawBuf, total, count, targetGain);
+        return total >= count;
     }
 
     /** Remuestreo lineal: rápido, exacto a tempo 1.0 y cambia el tono. */
-    private int renderPlain(float[] out, int count, double step) {
+    private int renderPlain(float[] out, int offset, int count, double step) {
         double p = pos;
         int n = 0;
         for (int i = 0; i < count; i++) {
@@ -175,9 +236,10 @@ final class PcmTrack {
             if (f + 1 >= frames) break;
             float frac = (float) (p - f);
             int base = f * 2;
+            int dst = (offset + i) * 2;
             // Normaliza a -1..1 al vuelo: el motor mezcla en coma flotante.
-            out[i * 2] = (pcm.get(base) * (1f - frac) + pcm.get(base + 2) * frac) * (1f / 32768f);
-            out[i * 2 + 1] = (pcm.get(base + 1) * (1f - frac) + pcm.get(base + 3) * frac) * (1f / 32768f);
+            out[dst] = (pcm.get(base) * (1f - frac) + pcm.get(base + 2) * frac) * (1f / 32768f);
+            out[dst + 1] = (pcm.get(base + 1) * (1f - frac) + pcm.get(base + 3) * frac) * (1f / 32768f);
             p += step;
             n++;
         }
@@ -187,7 +249,7 @@ final class PcmTrack {
     }
 
     /** WSOLA: misma duración por frame, tono constante. */
-    private int renderStretch(float[] out, int count, double step) {
+    private int renderStretch(float[] out, int offset, int count, double step) {
         if (!stretching || stretchDirty) {
             wsola.seek(Math.round(pos));
             // Arranque limpio (play o seek): el tempo entra tal cual.
@@ -201,7 +263,7 @@ final class PcmTrack {
             // fader rapido.
             appliedStep = step;
         }
-        int n = wsola.render(out, count, appliedStep);
+        int n = wsola.render(out, offset, count, appliedStep);
         pos = wsola.position();
         if (n < count) {
             pos = frames - 1;
