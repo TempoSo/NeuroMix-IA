@@ -966,8 +966,9 @@ Artefactos de la 2.0 (versionCode 12), subidos y con HTTP 200:
   -> https://gofile.io/d/ry4Qo0bM
 - `neuromix-ia-motores.apk` md5 `f7a45ed8d742fde774c49f4db82b068f`
   -> https://gofile.io/d/VAMfRoyM
-- `neuromix-fuentes.zip`: el md5 y el enlace van en el mensaje del commit; si
-  se escriben aquí, el propio zip cambia y el md5 deja de valer.
+- `neuromix-fuentes.zip` (106 archivos, 135 entradas, generado desde `4da10f6`)
+  md5 `34fdeb7b225ee465f3a5b6e404099475`
+  -> https://gofile.io/d/7HwH1Oqf
 
 ---
 
