@@ -26,6 +26,41 @@ def check(name, ok, detail=""):
         print("FAIL  " + name + " :: " + detail)
 
 
+def sdk_root():
+    """SDK de Android en Windows, Linux o macOS."""
+    candidates = []
+    for var in ("ANDROID_HOME", "ANDROID_SDK_ROOT"):
+        if os.environ.get(var):
+            candidates.append(Path(os.environ[var]))
+    local = os.environ.get("LOCALAPPDATA")
+    if local:
+        candidates.append(Path(local) / "Android" / "Sdk")
+    home = Path.home()
+    candidates.append(home / "Android" / "Sdk")
+    candidates.append(home / "Library" / "Android" / "sdk")
+    for c in candidates:
+        if c.is_dir():
+            return c
+    return Path("")
+
+
+def find_apksigner():
+    """apksigner del SDK, sea .bat (Windows) o script (Linux/macOS)."""
+    sdk = sdk_root()
+    if not sdk.is_dir():
+        return None
+    tools = sorted((d for d in (sdk / "build-tools").glob("*") if d.is_dir()),
+                   key=lambda d: [int(x) if x.isdigit() else 0
+                                  for x in re.split(r"[.-]", d.name)],
+                   reverse=True)
+    for bt in tools:
+        for name in ("apksigner.bat", "apksigner"):
+            p = bt / name
+            if p.exists():
+                return p
+    return None
+
+
 def text(rel):
     return (ROOT / rel).read_text(encoding="utf-8")
 
@@ -164,15 +199,15 @@ def main():
     else:
         check("zip: incluye MidiControl.java y replica/", False, "falta el zip")
 
-    sdk = Path(os.environ.get("LOCALAPPDATA", "")) / "Android" / "Sdk"
-    signer = sdk / "build-tools" / "36.0.0" / "apksigner.bat"
-    if signer.exists():
+    signer = find_apksigner()
+    if signer:
         result = subprocess.run([str(signer), "verify", str(ROOT / "neuromix-ia.apk")],
                                 capture_output=True, text=True)
         check("firma: apksigner verify limpio", result.returncode == 0,
               (result.stderr or result.stdout)[:200])
     else:
-        check("firma: apksigner disponible", False, str(signer))
+        check("firma: apksigner disponible", False,
+              "no encuentro apksigner en " + str(sdk_root()))
 
     # 7. Matriz y contraste
     rows = [r for r in text("replica/features.csv").splitlines()[1:] if r.strip()]

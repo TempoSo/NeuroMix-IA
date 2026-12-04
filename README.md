@@ -125,7 +125,8 @@ En API < 31 se usa la paleta cyan/magenta/amarillo propia.
 ```
 NeuroMix/
 ├─ AndroidManifest.xml
-├─ build.ps1                    Compilación reproducible
+├─ build.ps1                    Compilación reproducible (Windows)
+├─ build.sh                     Lo mismo en Linux / macOS / WSL
 ├─ README.md                    Entrada del proyecto
 ├─ AGENTS.md                    Reglas para agentes
 ├─ replica/                     ROADMAP, build-log, djay-referencia y features.csv
@@ -133,16 +134,34 @@ NeuroMix/
 ├─ e2e/                         Arnés JVM + checks estáticos (sin dispositivo)
 ├─ resources/res/               Recursos AndroidX de referencia
 ├─ build/                       Generado
-└─ neuromix-ia*.apk             APKs firmados
+├─ dist/                        APKs de release versionados (< 1 MB)
+└─ neuromix-ia*.apk             APKs firmados (no versionados)
 ```
 
 ## Compilar
+
+En Windows (PowerShell):
 
 ```powershell
 .\build.ps1                                   # APK limpio (~0.3 MB)
 .\build.ps1 -WithMotors -OutName neuromix-ia-motores   # mismo APK, nombre aparte
 .\build.ps1 -Release                        # dex de release (sin depuracion)
 ```
+
+En Linux, macOS o WSL, el mismo script en bash:
+
+```bash
+chmod +x build.sh e2e/run_all.sh
+./build.sh                                              # neuromix-ia.apk
+./build.sh --with-motors --out-name neuromix-ia-motores
+./build.sh --release
+```
+
+Ambos necesitan **JDK 21** (`javac`, `jar`, `keytool`) y el **Android SDK** con
+`build-tools` (36.0.0 o la más nueva) y `platforms/android-36`. El SDK se busca
+en `ANDROID_HOME`, `ANDROID_SDK_ROOT`, `%LOCALAPPDATA%\Android\Sdk`,
+`~/Android/Sdk` y `~/Library/Android/sdk`. No hace falta Gradle ni Android
+Studio: `aapt2`, `d8`, `zipalign` y `apksigner` se llaman directamente.
 
 > `motors/` ya no existe: el clean-room eliminó las librerías de terceros.
 > `-WithMotors` se conserva por compatibilidad con los scripts, avisa y compila
@@ -153,15 +172,19 @@ NeuroMix/
 Sin dispositivo disponible se automatizó la lógica y los contratos:
 
 ```powershell
-.\e2e\run_all.ps1
+.\e2e\run_all.ps1        # Windows
 ```
 
-- `e2e/AutomixLogicTest.java`: 40 casos JVM con un `Handler` fake (F01, F02,
+```bash
+./e2e/run_all.sh         # Linux / macOS (necesita python3)
+```
+
+- `e2e/AutomixLogicTest.java`: 43 casos JVM con un `Handler` fake (F01, F02,
   F04, F05).
 - `e2e/contract_checks.py`: 33 checks de clean-room, contratos, REC, UI,
   manifiesto, firma, ZIP y contraste.
-- Suites JVM: MidiBle 16, MixMath 24, PcmTrack 45, Resample 17, TimeStretch 31,
-  FxChain 30, Sections 35 y LibraryFilter 38.
+- Suites JVM: MidiBle 16, MixMath 38, PcmTrack 54, Resample 17, TimeStretch 31,
+  FxChain 30, Sections 35, BeatGrid 46, HotCues 28 y LibraryFilter 38.
 - Resultados y caos pendientes en `replica/build-log.md` (anexos A y C) y
   `replica/djay-referencia.md` (parte 4) — feature score **100 %**, 14/14
   must-haves.

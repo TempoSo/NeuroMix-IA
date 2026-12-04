@@ -1062,6 +1062,14 @@ Artefactos de la 2.1 (versionCode 13), subidos y con HTTP 200:
   md5 `02bd88fcf280dfdf34f60d9a4d69293c`
   -> https://gofile.io/d/zLGf0ITs
 
+Copia de los dos APK dentro del repo: `dist/2.1/` (mismos md5). Gofile caduca
+los archivos gratuitos por inactividad, así que esta es la copia que sobrevive.
+El código ya estaba en git; lo que faltaba era poder **compilarlo** sin Windows:
+`./build.sh` y `./e2e/run_all.sh` son el equivalente bash de los `.ps1`, buscan
+el SDK en `ANDROID_HOME`, `ANDROID_SDK_ROOT`, `~/Android/Sdk` y
+`~/Library/Android/sdk`, y se probaron en Git Bash. Los `.sh` van con `eol=lf`
+en `.gitattributes` para que el clon en Linux no traiga CRLF.
+
 ---
 
 ## Anexo A — Registro de bugs

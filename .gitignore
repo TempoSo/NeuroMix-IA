@@ -21,3 +21,7 @@ __pycache__/
 *.pyc
 *.tmp
 *.log
+
+# Snapshot de artefactos de release (red de seguridad, < 1 MB por APK)
+!dist/
+!dist/**
