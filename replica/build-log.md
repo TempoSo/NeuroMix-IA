@@ -990,13 +990,13 @@ AutomixLogic 43, contract 33/33 y paridad 100/100.
 
 Artefactos de la 2.0 (versionCode 12), subidos y con HTTP 200:
 
-- `neuromix-ia.apk` md5 `05d114311edeebfc847922604f6089ae`
-  -> https://gofile.io/d/ry4Qo0bM
-- `neuromix-ia-motores.apk` md5 `f7a45ed8d742fde774c49f4db82b068f`
-  -> https://gofile.io/d/VAMfRoyM
-- `neuromix-fuentes.zip` (106 archivos, 135 entradas, generado desde `4da10f6`)
-  md5 `34fdeb7b225ee465f3a5b6e404099475`
-  -> https://gofile.io/d/7HwH1Oqf
+- `neuromix-ia.apk` md5 `85785b79c4a5f659f062590afbb1c5ef`
+  -> https://gofile.io/d/soWblTB3
+- `neuromix-ia-motores.apk` md5 `1bfa474a8df29b96462f97cc47eabdc0`
+  -> https://gofile.io/d/jOeAhy2r
+- `neuromix-fuentes.zip` (106 archivos, 135 entradas, generado desde `bbbd1d1`)
+  md5 `a6aa194453056cd8cee543559fd72e1e`
+  -> https://gofile.io/d/4SV3kI5K
 
 ---
 
