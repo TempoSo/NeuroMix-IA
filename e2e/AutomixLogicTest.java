@@ -129,6 +129,35 @@ public final class AutomixLogicTest {
         }
     }
 
+    /**
+     * SYNC dos veces seguidas tiene que dejar el mismo tempo: el segundo toque
+     * no puede recalcular el porcentaje con el BPM ya corregido y devolverlo
+     * a 100 (eso pasaba en movil: 1.25 -> 1.0 en el mismo toque).
+     */
+    private static void syncIsIdempotent() {
+        FakeHost h = host();
+        h.baseBpm.put("A", 140.625);
+        h.currentBpm.put("A", 140.625);
+        h.baseBpm.put("B", 112.5);
+        h.currentBpm.put("B", 112.5);
+        h.beats.put("A", new double[]{0.1, 0.527, 0.954, 1.381});
+        h.beats.put("B", new double[]{0.337, 0.870, 1.403, 1.936});
+        h.position.put("B", 10.0);
+        AutomixController c = new AutomixController(h, new Handler());
+
+        c.syncBeats("A", "B");
+        int first = h.tempoPercent("B");
+        check("F04 SYNC lleva B al BPM de A", first == 125, "tempo B=" + first);
+
+        // El deck ya va a 140.6 efectivos: otro SYNC no debe moverlo.
+        h.currentBpm.put("B", 140.625);
+        c.syncBeats("A", "B");
+        check("F04 SYNC repetido conserva el tempo", h.tempoPercent("B") == first,
+                "tempo B=" + h.tempoPercent("B") + " (esperado " + first + ")");
+        check("F04 SYNC alinea la fase", h.lastSeek >= 0,
+                "no hubo seek de alineacion");
+    }
+
     public static void main(String[] args) {
         manualTransition();
         fxResetAfterTransition();
@@ -142,6 +171,7 @@ public final class AutomixLogicTest {
         maxSongTriggersEarly();
         incomingReadyKeepsLoadedTrack();
         warmsNextBeforeTransition();
+        syncIsIdempotent();
 
         System.out.println("\n" + passed + " passed, " + failures.size() + " failed");
         if (!failures.isEmpty()) {

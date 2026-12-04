@@ -3096,7 +3096,7 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
 
         for (Track t : library.songs()) {
 
-            if (t.analysis == null) pending.add(t);
+            if (t.analysis == null || t.analysis.grid == null) pending.add(t);
 
         }
 
@@ -3174,13 +3174,20 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
 
     private void analyzeTrack(final Track t) {
 
-        if (t == null) return;
+        if (t == null || t.uri == null) return;
 
-        // El mapa de secciones se calcula aparte y no bloquea el BPM.
-        ensureDeep(t);
+        // Con la rejilla ya cargada solo falta el mapa de compases, que no
+        // bloquea nada: se lanza la pasada profunda y ya esta.
+        if (t.analysis != null && t.analysis.grid != null) {
 
-        if (t.analysis != null) return;
+            ensureDeep(t);
 
+            return;
+
+        }
+
+        // Primero la rejilla (rapida): quantize, beat jump y loops quedan
+        // usables en cuanto llega, sin esperar a la energia por compas.
         executor.execute(new Runnable() {
 
             public void run() {
@@ -3201,9 +3208,17 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
 
                         savedBpm = (int) (t.analysis != null ? t.analysis.bpm : 0);
 
-                        settings.edit().putFloat("saved_bpm", savedBpm).apply();
+                        if (savedBpm > 0) {
 
-                        action("BPM guardado: " + savedBpm);
+                            settings.edit().putFloat("saved_bpm", savedBpm).apply();
+
+                            action("BPM guardado: " + savedBpm);
+
+                        }
+
+                        // Los compases van despues, sin competir por la CPU con
+                        // la decodificacion que acaba de terminar.
+                        ensureDeep(t);
 
                     }
 
@@ -3264,7 +3279,12 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
 
     private void analyze(Track t) {
 
-        if (t == null || t.analysis != null) return;
+        // La rejilla es lo que hace falta para los controles musicales: si el
+        // BPM vino de la biblioteca (o de una cache vieja sin fase) hay que
+        // decodificar una vez para tenerla. Con rejilla no se repite nada.
+        if (t == null || t.uri == null) return;
+
+        if (t.analysis != null && t.analysis.grid != null) return;
 
         try {
 
@@ -3312,7 +3332,7 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
                 handler.post(new Runnable() {
                     public void run() {
                         deepQueued.remove(id);
-                        if (result == null || result.barEnergy == null) return;
+                        if (result == null) return;
                         t.analysis = result;
                         if (deckA.currentTrack() == t) deckA.setAnalysis(result);
                         if (deckB.currentTrack() == t) deckB.setAnalysis(result);
@@ -5440,9 +5460,15 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
 
         if (d.uri == null) return;
 
-        ensureDeep(d.currentTrack());
+        // Con rejilla solo falta el mapa de compases; sin ella el deck se
+        // queda sin quantize, asi que se decodifica ahora mismo.
+        if (d.analysis != null && d.analysis.grid != null) {
 
-        if (d.analysis != null) return;
+            ensureDeep(d.currentTrack());
+
+            return;
+
+        }
 
         try {
 
@@ -5465,6 +5491,9 @@ public class MainActivity extends Activity implements DeckView.Host, AutomixCont
             });
 
         }
+
+        // El mapa de compases sigue en la cola profunda.
+        ensureDeep(d.currentTrack());
 
     }
 

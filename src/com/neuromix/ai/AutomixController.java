@@ -401,9 +401,11 @@ final class AutomixController {
             return;
         }
 
-        // 1. Calcular BPM de cada deck a partir del beat grid.
+        // 1. Calcular BPM de cada deck a partir del beat grid. El deck que se
+        // ajusta se compara SIEMPRE contra su BPM de la pista, no contra el que
+        // ya lleva aplicado: si no, pulsar SYNC dos veces se deshace a si mismo.
         double bpmFrom = host.currentBpm(from);
-        double bpmTo = host.currentBpm(to);
+        double bpmTo = host.baseBpm(to);
         if (bpmFrom <= 0 || bpmTo <= 0) {
             host.action("Sync: BPM no disponible");
             return;
@@ -435,11 +437,18 @@ final class AutomixController {
         // 5. Ajustar posición de reproducción para alinear beats. Se parte de
         // lo que suena, no del búfer: el motor va por delante del oído.
         double posTo = host.audibleSec(to);
+        // La rejilla de `to` esta en segundos de SU pista, asi que la correccion
+        // se mide con su propio intervalo de beat (con el BPM base, no con el ya
+        // acelerado): si no, el seek se queda corto justo por el ratio de tempo.
         double beatIntervalTo = 60.0 / bpmTo;
         double correction = phaseError * beatIntervalTo;
         double newPos = posTo + correction;
         if (newPos < 0) newPos = 0;
         host.seek(to, newPos);
+        Log.d("NeuroMix", "sync from=" + from + " to=" + to
+                + " bpm=" + bpmFrom + " pct=" + targetPct
+                + " phase=" + phaseError + " seek=" + newPos
+                + " was=" + posTo);
 
         host.action("SYNC " + from + " → " + to
                 + " · " + String.format("%.1f", bpmFrom) + " BPM"
@@ -450,7 +459,7 @@ final class AutomixController {
     void phaseLock(String from, String to) {
         if (!host.decksReady()) return;
         double bpmFrom = host.currentBpm(from);
-        double bpmTo = host.currentBpm(to);
+        double bpmTo = host.baseBpm(to);
         if (bpmFrom <= 0 || bpmTo <= 0) return;
 
         double phaseFrom = host.beatPhase(from);
@@ -471,7 +480,7 @@ final class AutomixController {
     /** Tempo ramp: cambio gradual del tempo del deck saliente al entrante. */
     private void tempoRamp(String from, String to, float t) {
         if (!host.decksReady()) return;
-        double bpmFrom = host.currentBpm(from);
+        double bpmFrom = host.baseBpm(from);
         double bpmTo = host.currentBpm(to);
         if (bpmFrom <= 0 || bpmTo <= 0) return;
 

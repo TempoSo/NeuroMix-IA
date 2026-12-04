@@ -43,7 +43,7 @@ después, en la 1.5.
 | **2.2** | Rizado a la frecuencia de hop: solape del 75 % | **hecho** (1.2.2) | medida en música real |
 | **2.3** | Vocoder de fase como sustituto del WSOLA | **cerrado, no se porta** | kit 01–05 + 1–1,6 dB peor de media |
 | **3** | Biquads propios: EQ de 3 bandas, filtro y reverb | **hecho** (1.5, verificado de oído en la 1.6) | `FxChainTest` 30 casos |
-| **4** | Reloj de beats único: loops y cues por muestra | **hecho** (2.0, verificado en emulador) | `BeatGridTest` 46, `HotCuesTest` 28 |
+| **4** | Reloj de beats único: loops y cues por muestra | **hecho y verificado en móvil real** (2.0) | `BeatGridTest` 46, `HotCuesTest` 28 |
 | **5** | **Master: mono real, limitador y margen de salida** | **PENDIENTE (siguiente)** | — |
 | **4.1** | Núcleo DJ de planes en JSON (`com.neuromix.dj`) | **fuera de NeuroMix** (1.8): movido a `..\nexo-integracion\` | la app no lo usa |
 
@@ -125,9 +125,15 @@ Es lo que más separa a un DJ de verdad de una app que reproduce.
 - [ ] Ajustes que se activan con esto: `adv_loop_quantize`, `adv_loop_save`,
       `adv_loop_start`, `adv_loop_exit`, `gen_cue`, `gen_loop`,
       `adv_cue_autoplay`. Siguen guardando su valor; se enganchan en §3.3/§3.4.
-- [ ] Verificación en móvil real con Corazón Herido (141 BPM · 7A) + logcat.
-      Hecha en **emulador API 33** con `Pulse 124`; el móvil no estaba
-      accesible por ADB al cerrar la fase.
+- [x] Verificación en móvil real con Corazón Herido (140,625 BPM · 7A) y Adoro
+      (78,125 BPM) + logcat. Beat jump Q1/Q4B con fases exactas, quantize
+      persistido tras reinicio, 8 hot cues por deck persistentes, reintento de
+      carga (`intento 1/3` → `abierta al intento 2`), loop auto de 4 beats
+      (`in=6.563 out=9.635`, el playhead da la vuelta) y loop manual IN/OUT de
+      8 beats exactos (`in=0.182 out=4.108`). En emulador API 33 se había
+      probado antes con `Pulse 124` (cue en compás `10.144 s`, loop `1.951 s`).
+      El fallo de SYNC encontrado aquí (el tempo volvía a `+0%`) está corregido
+      y cubierto por `AutomixLogicTest`.
 
 **Dos decisiones que no se reabren sin un motivo medido:**
 
@@ -244,7 +250,7 @@ de "Java puro", no por accidente.
 | Camelot + mapa de secciones (1.8) | **verificado en emulador API 33** (1.9): línea del deck `GROOVE · -01:40 · 123.0 BPM · 7A · +0%` y banda de secciones con el verde de GROOVE (rgb 58,153,119) |
 | Buscador y filtros BPM/MATCH (1.9) | **verificado en móvil real** 2311DRK48G (Android 16) con la 1.9.1: `corazon` → `2 de 13`; `MATCH 7A` → `6 de 13`; `BPM ±4 %` → `1 de 13`, `±8 %` → `2 de 13`, `±16 %` → `3 de 13` (referencia 83 BPM); apagado → `13 Canciones`. El `-38` del emulador es transitorio en el móvil: abre al 2.º intento |
 | Barrido de pistas muertas (1.9.1) | **verificado en móvil real**: 15 → 13 canciones y cola 10 → 9 al arrancar; decks y filtros siguen bien. El borrado al tocar una pista muerta queda **no verificado** |
-| Fase 4 (beatgrid, quantize, beat jump, hot cues, loops) | **verificado en emulador API 33** (2.0) con `Pulse 124`: quantize 4B guarda el cue en el compás (`10.144 s` = 0,389 + 5 compases), loop de 4 beats = `1.951 s` y aguanta el salto de 4 beats, banda del loop en la onda de `x 96–168` = 10,1–25,7 % de la pista. **Móvil real pendiente** (ADB no accesible) |
+| Fase 4 (beatgrid, quantize, beat jump, hot cues, loops) | **verificado en móvil real** (2.0) con Corazón Herido (140,625 BPM) y Adoro (78,125 BPM): rejilla con `first=0.086` / `0.419`, beat jump Q1 y Q4B exactos, quantize de 4 beats (`saved=6.563` = 0,419 + 8 beats), loop auto `in=6.563 out=9.635` y loop manual `in=0.182 out=4.108`, 8 hot cues persistentes y recarga al 2.º intento. SYNC verificado tras el fix: B pasa a `+25%` (140,6 BPM) y la fase baja de `0,399` a `0,001` beats sin perder el tempo. En emulador API 33 (2.0, `Pulse 124`): cue en compás `10.144 s`, loop `1.951 s` y banda del loop en `x 96–168` |
 
 Sin ADB, todo lo que no sea medible por archivo (crujidos, latencia, respuesta
 al tacto) queda marcado como **no verificado** hasta que el usuario lo pruebe.

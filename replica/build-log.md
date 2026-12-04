@@ -951,14 +951,42 @@ el motor propio caía hasta 40–60 ms antes de donde sonaba.
 - En el emulador, `MediaPlayer` no abre el WAV de prueba (`what=-38`) y el deck
   cae al motor propio, que es justo el camino con loops por muestra.
 
-**No verificado:** el móvil real (ADB no aceptaba conexión al cerrar la fase,
-así que no se probó con Corazón Herido); el cruce del loop de oído (que no
-chasquee en la costura); loop roll y loops guardados 1–8, que van con §3.4; los
-ajustes `adv_loop_*`, `gen_cue` y `gen_loop`, que siguen inertes.
+**Verificado en móvil real** (Android 16, ADB inalámbrico), con Corazón Herido
+(140,625 BPM) y Adoro (78,125 BPM):
+
+- Rejilla: `deck.grid id=A src=analisis bpm=140.625 first=0.099` y luego
+  `first=0.086` con la pasada profunda; Adoro `first=0.419` (antes se quedaba en
+  `first=0.0`). El arreglo fue no aceptar caché sin rejilla y lanzar la pasada
+  rápida primero, con `ensureDeep` detrás.
+- Beat jump Q1 y Q4B con fases exactas sobre la rejilla; el long-press de `Q`
+  cambia la división y sobrevive al reinicio.
+- Hot cue cuantizado: `saved=6.563 q=true step=4.0 grid=0.419 raw=7.861`,
+  o sea `0,419 + 8 beats × 0,768`.
+- Loop auto de 4 beats: `loop deck=A auto beats=4 in=6.563 out=9.635`, la UI
+  pasa a `LOOP ON`, el playhead da la vuelta y el tiempo restante retrocede.
+- Loop manual: `loop deck=A in=0.182`, beat jumps Q2 hasta `4.108`, `OUT` →
+  `loop deck=A in=0.182 out=4.108 active=true` (8 beats exactos).
+- 8 hot cues por deck guardados y persistentes; recarga de pista al 2.º intento
+  (`what=-38 intento 1/3` → `abierta al intento 2`).
+
+**BUG nuevo y corregido en esta prueba (SYNC).** Con A=Corazón Herido (140,625)
+y B=112,5 BPM, pulsar SYNC en B dejaba `deck.tempo id=B mul=1.25` seguido de
+`mul=1.0`: el deck acababa en `+0%`. `onSyncDeck` ya fijaba el 125 % y después
+`AutomixController.syncBeats` recalculaba `ratio = currentBpm(from) /
+currentBpm(to)` con el BPM **ya corregido**, así que le salía ≈1,0 y lo revertía.
+Ahora el porcentaje se calcula contra `baseBpm(to)` (y `phaseLock`/`tempoRamp`
+hacen lo mismo); la corrección de fase usa el intervalo de beat de la pista
+destino, no el ya acelerado. Cubierto por el caso `syncIsIdempotent` de
+`AutomixLogicTest` (43 casos). En el móvil: B se queda en `+25%` (140,6 BPM) y la
+fase baja de `0,399` a `0,001` beats (`seek=0.2125`) sin perder el tempo.
+
+**No verificado:** el cruce del loop de oído (que no chasquee en la costura);
+loop roll y loops guardados 1–8, que van con §3.4; los ajustes `adv_loop_*`,
+`gen_cue` y `gen_loop`, que siguen inertes.
 
 Suites en verde: MidiBle 16, MixMath 24, PcmTrack 54, Resample 17, TimeStretch
 31, FxChain 30, Sections 35, BeatGrid 46, HotCues 28, LibraryFilter 38,
-AutomixLogic 40, contract 33/33 y paridad 100/100.
+AutomixLogic 43, contract 33/33 y paridad 100/100.
 
 Artefactos de la 2.0 (versionCode 12), subidos y con HTTP 200:
 

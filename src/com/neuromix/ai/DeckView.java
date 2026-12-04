@@ -471,9 +471,12 @@ final class DeckView extends LinearLayout {
         refreshCuePads();
         saveHotCues();
         host.status("Deck " + id + " · cue " + (index + 1) + " guardado en " + clock(sec)
-                + (quantize ? " · cuantizado" : ""));
+                + (quantize && grid() != null ? " · cuantizado" : ""));
         Log.d("NeuroMix", "hotcue deck=" + id + " index=" + index
-                + " saved=" + round3(sec));
+                + " saved=" + round3(sec) + " q=" + quantize
+                + " step=" + round3(quantizeBeats)
+                + " grid=" + (grid() == null ? "null" : round3(grid().firstBeat))
+                + " raw=" + round3(audibleSec()));
     }
 
     private void clearHotCue(int index) {
@@ -1085,6 +1088,12 @@ final class DeckView extends LinearLayout {
             wave.setData(result.envelope);
             BeatGrid g = result.grid != null ? result.grid
                     : BeatGrid.fromBeats(result.bpm, result.beats, result.durationSec);
+            Log.d("NeuroMix", "deck.grid id=" + id
+                    + " src=" + (result.grid != null ? "analisis" : "beats")
+                    + " bpm=" + round3(result.bpm)
+                    + " first=" + (g == null ? "null" : round3(g.firstBeat))
+                    + " beat=" + (g == null ? "null" : round3(g.beatSec))
+                    + " cache=" + result.beatOffset);
             wave.setBeatGrid(result.bpm, result.durationSec, g == null ? 0 : g.firstBeat);
             // setDropMark espera segundos; la onda ya conoce la duración.
             wave.setDropMark(result.durationSec > 0 ? (float) result.dropSec : -1f);

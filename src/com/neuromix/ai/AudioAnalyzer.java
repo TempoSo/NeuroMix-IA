@@ -186,14 +186,22 @@ final class AudioAnalyzer {
     }
 
     static Result analyze(Context ctx, Uri uri) throws Exception {
-        // Intentar cargar desde caché.
+        // La cache solo sirve si trae la rejilla: con el BPM suelto (cache
+        // vieja o BPM leido de la biblioteca) no hay fase para quantize.
         Result cached = getCachedResult(ctx, uri);
-        if (cached != null && cached.bpm > 0) {
-            // Recalcular envelope y beats (no se cachean).
-            // Por simplicidad, retornar el cached.
+        if (cached != null && cached.bpm > 0 && cached.grid != null) {
             return cached;
         }
-        return decode(ctx, uri, false);
+        Result r = decode(ctx, uri, false);
+        // Al decodificar de nuevo no se pierde el mapa de compases ya guardado.
+        if (cached != null) {
+            if (r.barEnergy == null && cached.barEnergy != null) {
+                r.barEnergy = cached.barEnergy;
+                r.durationBars = cached.durationBars;
+            }
+            if (cached.deep && r.barEnergy != null) r.deep = true;
+        }
+        return r;
     }
 
     /**
