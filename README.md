@@ -31,7 +31,6 @@ replica/ROADMAP.md          Estado y plan (única fuente de verdad)
 replica/build-log.md        Historia y anexos: bugs, arquitectura, pruebas y Automix
 replica/djay-referencia.md  djay de referencia: comparativa, gap y paridad
 .opencode/skills/           Skills del pack Replica instaladas solo en este proyecto
-motors/DIAGNOSTICO.md       Por qué las libs de terceros no se pueden cargar
 ```
 
 ### Modos
@@ -132,7 +131,6 @@ NeuroMix/
 ├─ replica/                     ROADMAP, build-log, djay-referencia y features.csv
 ├─ src/  res/  assets/
 ├─ e2e/                         Arnés JVM + checks estáticos (sin dispositivo)
-├─ motors/{qt,native,dex}/      Librerías de terceros (opcionales)
 ├─ resources/res/               Recursos AndroidX de referencia
 ├─ build/                       Generado
 └─ neuromix-ia*.apk             APKs firmados
@@ -141,14 +139,14 @@ NeuroMix/
 ## Compilar
 
 ```powershell
-.\build.ps1                                   # APK limpio (~0.25 MB)
-.\build.ps1 -WithMotors                       # APK con motores (~175 MB)
-.\build.ps1 -WithMotors -OutName neuromix-ia-motores
+.\build.ps1                                   # APK limpio (~0.3 MB)
+.\build.ps1 -WithMotors -OutName neuromix-ia-motores   # mismo APK, nombre aparte
 .\build.ps1 -Release                        # dex de release (sin depuracion)
 ```
 
-> Los `.so`/`.dex` de `motors/` **no son invocados** por el código (no hay
-> `System.loadLibrary` ni JNI). Se empaquetan solo si usas `-WithMotors`.
+> `motors/` ya no existe: el clean-room eliminó las librerías de terceros.
+> `-WithMotors` se conserva por compatibilidad con los scripts, avisa y compila
+> el APK simple. No hay `.so` ni JNI en ninguna build.
 
 ## Pruebas
 

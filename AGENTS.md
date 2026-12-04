@@ -5,12 +5,12 @@
 - Java puro + Android Views programáticas. SIN Gradle, Compose, Kotlin.
 - Estado de las fases y qué toca después: `replica/ROADMAP.md` (única fuente de verdad). Si algo cambia de estado, se actualiza ahí primero.
 - Documentación: solo tres documentos de proyecto. `replica/ROADMAP.md` (estado y plan), `replica/build-log.md` (historia y anexos: bugs, arquitectura, pruebas, Automix) y `replica/djay-referencia.md` (comparativa, gap y paridad). No crear `.md` nuevos de estado.
-- Compilación: `.\build.ps1` (limpio) y `.\build.ps1 -WithMotors -OutName neuromix-ia-motores`.
+- Compilación: `.\build.ps1` (limpio) y `.\build.ps1 -WithMotors -OutName neuromix-ia-motores` (misma build, nombre aparte).
 - Suite: `.\e2e\run_all.ps1` (suites JVM + `contract_checks` 33/33 + paridad 100/100).
 
 ## Reglas inamovibles
 - NUNCA copiar código, recursos ni binarios del APK original de djay.
-- NUNCA modificar `motors/` ni añadir `.so` de djay (eliminado por clean-room).
+- NUNCA añadir `.so`, `.dex` ni librerías de terceros (`motors/` ya no existe).
 - Siempre verificar con `dumpsys -t 40 activity top` en dispositivo real.
 - Compilar siempre ambos builds antes de subir.
 - Subir a gofile y verificar HTTP 200.

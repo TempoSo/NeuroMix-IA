@@ -120,6 +120,19 @@ Es lo que más separa a un DJ de verdad de una app que reproduce.
       `adv_cue_autoplay`.
 - [ ] Verificación en móvil con Corazón Herido (141 BPM · 7A) + logcat.
 
+**Dos decisiones que no se reabren sin un motivo medido:**
+
+- **No hace falta un `BeatClock`/`AudioSequencerClock` propio.** `MixEngine` ya
+  tiene un solo `AudioTrack` y un solo hilo de audio: el reloj único existe. Lo
+  que falla es que las decisiones musicales (beat jump, sync, entrada del
+  Automix) leen `positionSec()`, que es el búfer escrito, no `audibleSec()`, que
+  es lo que sale por el altavoz. La fase 4 se hace consultando `audibleSec()`;
+  tocar el núcleo del motor no aporta nada aquí.
+- **Primer beat: filtrar antes de detectar.** El primer onset suele ser un
+  platillo. Para la rejilla se busca el primer pico de energía por debajo de
+  ~150 Hz dentro de la ventana del primer compás; si no hay, se cae al primer
+  onset y el usuario siempre puede corregirlo a mano (§3.4).
+
 ### 3.2 Fase 5 — master
 
 - [ ] Salida mono real (downmix L/R en el motor).
@@ -143,7 +156,10 @@ Es lo que más separa a un DJ de verdad de una app que reproduce.
 - [ ] MIDI learn y perfiles (hoy el mapa es fijo).
 - [ ] Tema claro/oscuro y multi-idioma (`Palette` ya está centralizada).
 - [ ] Scratch, slip mode y loops guardados 1–8 + bounce.
-- [ ] Cadena de FX propia más allá de EQ/filtro/reverb.
+- [ ] Cadena de FX propia más allá de EQ/filtro/reverb: filtro paso banda,
+      delay con LFO y realimentación, tape stop, stutter y beat repeat. La base
+      (`Biquad`, `SchroederReverb`, `MixEngine`) ya está; se escriben desde cero,
+      sin portar el pseudo-código de terceros.
 
 ### 3.5 Ajustes que existen y solo guardan su valor
 
