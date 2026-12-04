@@ -1058,8 +1058,9 @@ Artefactos de la 2.1 (versionCode 13), subidos y con HTTP 200:
   -> https://gofile.io/d/Ub0z3EmZ
 - `neuromix-ia-motores.apk` md5 `b66d082e4041985ed49a851dda587de0`
   -> https://gofile.io/d/bRx0pgAo
-- `neuromix-fuentes.zip` md5 (pendiente de esta revisión)
-  -> (pendiente)
+- `neuromix-fuentes.zip` (106 archivos, 135 entradas, generado desde `c9468e8`)
+  md5 `02bd88fcf280dfdf34f60d9a4d69293c`
+  -> https://gofile.io/d/zLGf0ITs
 
 ---
 
